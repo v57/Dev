@@ -70,12 +70,14 @@ nonisolated struct ScreenshotLibrary: Sendable {
   }
 
   /// The pictures App Store Connect gets for a platform (`macos` or `ios`), per locale: the framed ones of the first
-  /// appearance, the Mac's for macOS, and for iOS the first iPhone's and the first iPad's (one display type each),
-  /// in the scenes' order.
-  func uploadFiles(platform: String = "macos") -> [String: [URL]] {
+  /// appearance, the Mac's for macOS, and for iOS the first iPhone's, the first iPad's and the first iPhone Duo's
+  /// (one display type each), in the scenes' order.
+  /// `kinds` narrows it to some of them (`[.duo]`).
+  func uploadFiles(platform: String = "macos", kinds only: [ScreenshotConfig.Platform] = []) -> [String: [URL]] {
     let appearance = config?.appearances.first ?? .light
     let framed = shots.filter { $0.final != nil && $0.appearance == appearance }
-    let kinds: [ScreenshotConfig.Platform] = platform == "ios" ? [.iphone, .ipad] : [.mac]
+    let kinds = (platform == "ios" ? [.iphone, .ipad, .duo] : platform == "macos" ? [.mac] : [ScreenshotConfig.Platform]())
+      .filter { only.isEmpty || only.contains($0) }
     // One device per kind: a second iPhone of the same display type would replace the first one's pictures.
     let targets = kinds.compactMap { kind in framed.first { $0.platform == kind }?.target }
     // App Store Connect takes at most `appStoreLimit` pictures per display type: the first ones, in scene order.
@@ -116,11 +118,13 @@ nonisolated struct ScreenshotLibrary: Sendable {
       guard fm.fileExists(atPath: captured.path) else { continue }
       let framed = config.framedURL(of: shot.file, in: root)
       let rendered = modified(framed).map { $0 >= (modified(captured) ?? .distantPast) } ?? false
+      let framing = config.framing(for: shot.platform).oriented(
+        platform: shot.platform, width: shot.width, height: shot.height)
       shots.append(Shot(
         name: shot.scene, locale: shot.locale, platform: shot.platform, device: shot.device,
         appearance: shot.appearance, file: shot.file, captured: captured, final: rendered ? framed : nil,
-        pixelWidth: shot.width, pixelHeight: shot.height, framedWidth: config.framing(for: shot.platform).width,
-        framedHeight: config.framing(for: shot.platform).height, taken: shot.taken, state: states[shot.scene] ?? .missing))
+        pixelWidth: shot.width, pixelHeight: shot.height, framedWidth: framing.width,
+        framedHeight: framing.height, taken: shot.taken, state: states[shot.scene] ?? .missing))
     }
     let targetOrder = ["Mac"] + (config.ios?.devices ?? [])
     func rank<T: Equatable>(_ value: T, in list: [T]) -> Int { list.firstIndex(of: value) ?? list.count }
@@ -198,9 +202,14 @@ nonisolated enum ScreenshotProcessor {
     for platform in platforms {
       let shots = library.shots.filter { $0.platform == platform }
       guard !shots.isEmpty else { continue }
-      let framing = config.framing(for: platform)
-      let catalog = CaptionCatalog.load(root.appendingPathComponent(framing.caption.catalog))
+      let platformFraming = config.framing(for: platform)
+      let catalog = CaptionCatalog.load(root.appendingPathComponent(platformFraming.caption.catalog))
+      var framings: [String] = []
       for shot in shots {
+        // An iPhone Duo's pictures are landscape unfolded and portrait closed: each at its posture's size.
+        let framing = platformFraming.oriented(platform: platform, width: shot.pixelWidth, height: shot.pixelHeight)
+        let size = "\(framing.width) × \(framing.height)"
+        if !framings.contains(size) { framings.append(size) }
         let caption = (captions[shot.name] ?? nil).map { CaptionCatalog.caption($0, locale: shot.locale, in: catalog) }
         do {
           let lines = try ScreenshotFramer.render(
@@ -213,7 +222,7 @@ nonisolated enum ScreenshotProcessor {
           report.lines.append("\(shot.file): \(error.localizedDescription)")
         }
       }
-      sizes.append("\(framing.width) × \(framing.height)")
+      sizes += framings
     }
     guard !sizes.isEmpty else {
       report.succeeded = false

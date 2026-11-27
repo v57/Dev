@@ -47,16 +47,19 @@ The package is `DevKit/` in this repo (`Package.swift` at the root):
 | `framing` | none | how Dev's Screenshots tool frames the pictures for the App Store: see below |
 | scene `id` | required | the file name; no spaces or slashes |
 | scene `arguments`, `environment` | none | the app's own launch arguments for this screen |
-| scene `platforms` | all | `mac`, `iphone`, `ipad` |
+| scene `platforms` | all | `mac`, `iphone`, `ipad`, `duo` (the Duo also takes the iPad's scenes) |
 | scene `delay` | 1 | seconds to settle before the picture; an app with the kit waits for its scene to load first, so it rarely needs more |
 | scene `caption` | none | the caption key in the development language, for `framing` and the App Store |
 | scene `relaunch` | false | a fresh launch even when the app takes scenes in one launch |
 
-An **iPhone Duo** (`"iPhone Duo"` in `devices`, platform `iphone`) has two screens, and simctl won't choose between
-them: the picture is of the one the app's window is on (the app says so in its `ready`, `screen=2007x2853`), or, for an
-app without `Screenshots.prepare()`, of the one that is lit. It is taken as the simulator stands, closed (1398 × 2034)
-or unfolded (2853 × 2007, laid out like an iPad): simctl can't move the hinge, so open it in the Simulator before the
-capture for the unfolded pictures. Both go to `iphone-duo/`, so a capture in the other posture replaces them.
+An **iPhone Duo** (`"iPhone Duo"` in `devices`) is a platform of its own, `duo`: App Store Connect has a display type
+for it (`APP_IPHONE_DUO`). It takes the scenes for `duo` and the iPad's (and those for every platform), since its
+pictures are meant unfolded, laid out like an iPad. It has two screens, and simctl won't choose between them: the
+picture is of the one the app's window is on (the app says so in its `ready`, `screen=2007x2853`), or, for an app
+without `Screenshots.prepare()`, of the one that is lit. It is taken as the simulator stands, unfolded (2853 × 2007) or
+closed (1398 × 2034): simctl can't move the hinge, so open it in the Simulator (the Simulator tool's `set_posture`)
+before the capture. Both go to `iphone-duo/`, so a capture in the other posture replaces them, and each is framed at
+its posture's App Store size.
 
 Pictures: `<output>/mac/<locale>/<id>.png`, `<output>/<device-slug>/<locale>/<id>.png`, and `-dark` before `.png` for
 dark. A run that captures some scenes keeps the others' pictures.
@@ -88,7 +91,7 @@ with `report.json` (captions that don't fit).
 | Key | Default | |
 |---|---|---|
 | `platform` | the Mac when `mac` is set, else the first device's | the platform whose pictures are framed: one size fits one platform |
-| `width`, `height` | 2880 × 1800 (1320 × 2868 iPhone, 2064 × 2752 iPad) | pixels; must be an App Store Connect size |
+| `width`, `height` | 2880 × 1800 (1320 × 2868 iPhone, 2064 × 2752 iPad, 2853 × 2007 iPhone Duo, 1398 × 2034 closed) | pixels; must be an App Store Connect size |
 | `background` | `#1D1D1F` | `#RRGGBB` |
 | `backgrounds` | none | per scene `id`, its background |
 | `caption` | as above | `catalog` (relative to the root; the scenes' captions are its keys, added when Dev saves), `fontSize` (points at the framed size), `color`, `bold`, `maxLines` (more is reported), `top` (space above, a fraction of the height) |
@@ -143,7 +146,7 @@ stdin); the app writes `dev-screenshot: hello pid=<pid> [scenes]`, `reopen`, `ac
 ## Commands
 
 ```bash
-dev-screenshots capture [--project DIR] [--scene ID] [--locale X] [--platform mac|iphone|ipad] [--device NAME] [--no-build]
+dev-screenshots capture [--project DIR] [--scene ID] [--locale X] [--platform mac|iphone|ipad|duo] [--device NAME] [--no-build]
 dev-screenshots status [--json]      # exit 2 when a scene needs a new capture
 dev-screenshots check
 swift run --package-path ~/Developer/v57/Dev dev-screenshots capture --project .

@@ -124,8 +124,12 @@
       // MARK: Simulators
       if let ios = config.ios {
         let names = options.devices.isEmpty ? ios.devices : options.devices
-        let devices = try names.map { (name: $0, device: try SimulatorCapturer.find($0)) }
-          .filter { wanted($0.device.platform) }
+        // A device given by UDID is recorded under its name in the config, so the scene's status finds its pictures.
+        let devices = try names.map { name in
+          let device = try SimulatorCapturer.find(name)
+          return (name: ios.devices.contains(device.name) ? device.name : name, device: device)
+        }
+        .filter { wanted($0.device.platform) }
         if !devices.isEmpty, scenes.contains(where: { s in devices.contains { s.runs(on: $0.device.platform) } }) {
           let app = try iosApp(ios, log: log)
           guard let bundleID = AppBuilder.bundleIdentifier(of: app) else {

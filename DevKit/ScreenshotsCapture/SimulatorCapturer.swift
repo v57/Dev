@@ -38,7 +38,7 @@
           let type = info["deviceTypeIdentifier"] as? String ?? name
           matches.append(
             (runtime, Device(
-              udid: udid, name: name, platform: type.localizedCaseInsensitiveContains("ipad") ? .ipad : .iphone,
+              udid: udid, name: name, platform: ScreenshotConfig.platform(ofDevice: type),
               booted: info["state"] as? String == "Booted")))
         }
       }

@@ -107,13 +107,27 @@ nonisolated struct AppStoreConnectAPI: Sendable {
   /// App Store Connect's display type for a picture of this size.
   static func displayType(width: Int, height: Int, platform: String) -> String {
     if platform == "macos" { return "APP_DESKTOP" }
+    if platform == "tvos" { return "APP_APPLE_TV" }
+    if platform == "visionos" { return "APP_APPLE_VISION_PRO" }
     let long = max(width, height)
     switch long {
     case 2868, 2796, 2622, 2556: return "APP_IPHONE_67"
     case 2688, 2778: return "APP_IPHONE_65"
     case 2752, 2732: return "APP_IPAD_PRO_3GEN_129"
+    // The iPhone Duo: unfolded 2853 × 2007, closed 1398 × 2034, either way round.
+    case 2853, 2034: return "APP_IPHONE_DUO"
     default: return "APP_IPHONE_67"
     }
+  }
+
+  /// The device a display type is for (`iphone`, `ipad`, `duo`), whose sets App Store Connect shows in one place:
+  /// the largest one's pictures scaled down where a smaller display has none of its own.
+  static func displayFamily(_ type: String) -> String {
+    let name = type.replacingOccurrences(of: "IMESSAGE_", with: "")
+    if name == "APP_IPHONE_DUO" { return "duo" }
+    if name.hasPrefix("APP_IPHONE_") { return "iphone" }
+    if name.hasPrefix("APP_IPAD_") { return "ipad" }
+    return name
   }
 
   // MARK: Upload
@@ -152,6 +166,18 @@ nonisolated struct AppStoreConnectAPI: Sendable {
         let type = Self.displayType(width: size.0, height: size.1, platform: platform)
         if byType[type] == nil { types.append(type) }
         byType[type, default: []].append(url)
+      }
+      if replaceExisting {
+        // A smaller display's set of the same device (an iPhone 6.1" beside the 6.9" uploaded here) is shown instead
+        // of the larger pictures scaled down: one left from an older version keeps its old pictures on the store.
+        let families = Set(types.map(Self.displayFamily))
+        for set in sets {
+          guard let type = Self.attribute(set, "screenshotDisplayType") as? String, !types.contains(type),
+                families.contains(Self.displayFamily(type)), let id = set["id"] as? String
+          else { continue }
+          _ = try await request("DELETE", "/v1/appScreenshotSets/\(id)")
+          progress("\(locale): removed the older \(type) screenshots")
+        }
       }
       for type in types {
         var setID = sets.first { Self.attribute($0, "screenshotDisplayType") as? String == type }?["id"] as? String
@@ -211,7 +237,14 @@ nonisolated struct AppStoreConnectAPI: Sendable {
   // MARK: Apps and versions
 
   /// App Store Connect's platform name.
-  static func ascPlatform(_ platform: String) -> String { platform == "macos" ? "MAC_OS" : "IOS" }
+  static func ascPlatform(_ platform: String) -> String {
+    switch platform {
+    case "macos": "MAC_OS"
+    case "tvos": "TV_OS"
+    case "visionos": "VISION_OS"
+    default: "IOS"
+    }
+  }
 
   /// The states a version's text, screenshots and build can change in.
   static let editableStates: Set<String> = [

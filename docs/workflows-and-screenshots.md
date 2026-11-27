@@ -32,7 +32,8 @@ editor all edit the same thing.
 - `kind`: `release` runs one `release.sh` step (configured by the project's `release.env`), `screenshots` runs
   `release.sh screenshots` (the scenes in `.dev/screenshots.json`) and then frames them, `command` runs a shell
   command in the project folder.
-- `platform` (release steps): `macos`, `ios`, `windows`, `linux` or `android`, passed as `release.sh --platform`;
+- `platform` (release steps): `macos`, `ios`, `tvos`, `visionos`, `windows`, `linux` or `android`, passed as
+  `release.sh --platform`;
   without it the step builds `release.env`'s `PLATFORM`.
 - `runner`: `mac`, or `vm:<UTM machine name>` for commands and for `windows`/`linux` release steps. Dev starts the
   machine when it is stopped. A command gets the project copied into it (`VMRunner`) and runs there; a release step
@@ -138,7 +139,10 @@ of the framed platform into `.build/screenshots/framed/` and shows each scene's 
 - Checks: the size must be an App Store Connect size; a caption that needs more than `maxLines` is reported
   (`.build/screenshots/framed/report.json`); scenes that need a new capture are listed.
 - Upload… in the Screenshots tab replaces the screenshots of the app's version in Prepare for Submission with the
-  framed pictures (the first appearance and device) through the App Store Connect API, with this Mac's key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` in `~/.appstoreconnect/v57.env`, never in a `release.env`).
+  framed pictures (the first appearance, one device of each kind: iPhone, iPad, iPhone Duo, Mac) through the App
+  Store Connect API, one screenshot set per display type, and removes the sets of smaller displays of the same device
+  (an older version's iPhone 6.1" beside the 6.9"), which the store would show instead of the new pictures; agents do
+  the same with the MCP tool `upload_app_store_screenshots`. It uses this Mac's key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` in `~/.appstoreconnect/v57.env`, never in a `release.env`).
 - The key is set up as in Shell's Notarization sheet (Release Settings, or the upload sheet when there is none):
   Choose… takes the `.p8` App Store Connect downloads, reads the key ID from `AuthKey_<KEY ID>.p8` and copies the
   file to `~/.appstoreconnect/private_keys` (mode 600). Check with Apple lists the account's apps. An empty issuer

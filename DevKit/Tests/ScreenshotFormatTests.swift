@@ -295,6 +295,31 @@ struct ScreenshotFramingTests {
     #expect(config.framedPlatforms == [ScreenshotConfig.Platform.ipad, .mac, .iphone])
   }
 
+  /// The iPhone Duo is a platform of its own: App Store Connect has a display type for it, captured unfolded.
+  @Test func theIPhoneDuoIsFramedUnfoldedAndTakesTheIPadsScenes() {
+    #expect(ScreenshotConfig.platform(ofDevice: "iPhone Duo") == .duo)
+    #expect(ScreenshotConfig.platform(ofDevice: "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo") == .duo)
+    #expect(ScreenshotConfig.platform(ofDevice: "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5") == .ipad)
+    #expect(ScreenshotConfig.platform(ofDevice: "iPhone 18 Pro Max") == .iphone)
+    #expect(ScreenshotConfig.Scene(id: "a").runs(on: .duo))
+    #expect(ScreenshotConfig.Scene(id: "a", platforms: [.ipad]).runs(on: .duo))
+    #expect(ScreenshotConfig.Scene(id: "a", platforms: [.duo]).runs(on: .duo))
+    #expect(!ScreenshotConfig.Scene(id: "a", platforms: [.iphone]).runs(on: .duo))
+    #expect(!ScreenshotConfig.Scene(id: "a", platforms: [.duo]).runs(on: .iphone))
+
+    let config = ScreenshotConfig(mac: nil, ios: .init(devices: ["iPhone 18 Pro Max", "iPad Pro 13-inch (M5)", "iPhone Duo"]))
+    #expect(config.framedPlatforms == [ScreenshotConfig.Platform.iphone, .ipad, .duo])
+    let unfolded = config.framing(for: .duo)
+    #expect(unfolded.width == 2853 && unfolded.height == 2007 && unfolded.problems().isEmpty)
+    #expect(unfolded.oriented(platform: .duo, width: 2853, height: 2007) == unfolded)
+    let closed = unfolded.oriented(platform: .duo, width: 1398, height: 2034)
+    #expect(closed.width == 1398 && closed.height == 2034 && closed.problems().isEmpty)
+    #expect(closed.oriented(platform: .duo, width: 2853, height: 2007).width == 2853)
+    // Only the Duo turns: an iPhone's framing stays its size whatever the capture.
+    let iphone = config.framing(for: .iphone)
+    #expect(iphone.oriented(platform: .iphone, width: 2868, height: 1320) == iphone)
+  }
+
   @Test func appStoreSizes() {
     #expect(ScreenshotConfig.Framing.isAppStoreSize(width: 2880, height: 1800))
     #expect(ScreenshotConfig.Framing.isAppStoreSize(width: 2868, height: 1320))

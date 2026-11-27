@@ -118,7 +118,7 @@ nonisolated enum MCPServer {
       tool("list_projects", "The projects in Dev's sidebar, with their screenshot scenes, whether they are framed, and which workflows."),
       tool("get_screenshot_framing", "How a project's App Store screenshots are framed (the framing section of .dev/screenshots.json, or the defaults when it has none), its scenes with their captions and backgrounds, and the captured locales.",
            ["project": projectArg], required: ["project"]),
-      tool("set_screenshot_framing", "Changes how a project's screenshots are framed; the scenes' launch arguments stay as they are. framing: {platform mac|iphone|ipad, width, height (an App Store size), background #RRGGBB, backgrounds {scene id: #RRGGBB}, caption {catalog, fontSize, color, bold, maxLines, top}, window {scale 0.5–1, shadow, align bottom|center, cornerRadius}}, every key optional, replacing the section. captions: {scene id: caption key in the development language, or null to remove}. New captions are added to the catalog for translation.",
+      tool("set_screenshot_framing", "Changes how a project's screenshots are framed; the scenes' launch arguments stay as they are. framing: {platform mac|iphone|ipad|duo, width, height (an App Store size), background #RRGGBB, backgrounds {scene id: #RRGGBB}, caption {catalog, fontSize, color, bold, maxLines, top}, window {scale 0.5–1, shadow, align bottom|center, cornerRadius}}, every key optional, replacing the section. captions: {scene id: caption key in the development language, or null to remove}. New captions are added to the catalog for translation.",
            ["project": projectArg, "framing": ["type": "object"], "captions": ["type": "object"]], required: ["project"]),
       tool("render_screenshots", "Frames the latest captured screenshots and reports what it rendered and which captions do not fit.",
            ["project": projectArg], required: ["project"]),
@@ -160,6 +160,12 @@ nonisolated enum MCPServer {
             "build": ["type": "string", "description": "The build number"],
             "platform": ["type": "string", "description": "ios or macos; empty is release.env's APP_STORE_PLATFORM, else ios"]],
            required: ["project", "version", "build"]),
+      tool("upload_app_store_screenshots", "Uploads the project's framed screenshots (the first appearance, at most ten per display type and locale) to its version in preparation in App Store Connect, one screenshot set per display type: the Mac's for macos; the iPhone's, the iPad's and the iPhone Duo's for ios. replace (default true) deletes the set's current screenshots first, and the sets of smaller displays of the same device (an older version's iPhone 6.1" beside the 6.9"), which the store would show instead. Never submits for review. Needs the publish permission.",
+           ["project": projectArg,
+            "platform": ["type": "string", "description": "ios or macos; empty is release.env's APP_STORE_PLATFORM, else ios"],
+            "devices": ["type": "array", "items": ["type": "string"], "description": "Only these kinds: mac, iphone, ipad, duo; empty for all"],
+            "replace": ["type": "boolean"]],
+           required: ["project"]),
     ]
   }
 
@@ -379,6 +385,40 @@ nonisolated enum MCPServer {
       let lines = try box.value.get()
       AgentPermissions.log("Attached build \(build) to \(version) of \(root.lastPathComponent) in App Store Connect")
       return lines
+    case "upload_app_store_screenshots":
+      let root = try project(arguments)
+      let (api, bundleID, platform) = try appStoreConnect(root, arguments)
+      let kinds = try (arguments["devices"] as? [String] ?? []).map { name in
+        guard let kind = ScreenshotConfig.Platform(rawValue: name.lowercased()) else {
+          throw ToolError(message: "No device kind \"\(name)\": mac, iphone, ipad or duo.")
+        }
+        return kind
+      }
+      let files = ScreenshotLibrary.scan(root).uploadFiles(platform: platform, kinds: kinds)
+      let count = files.values.map(\.count).reduce(0, +)
+      guard count > 0 else {
+        throw ToolError(message: "No framed screenshots for \(platform): capture and render_screenshots first.")
+      }
+      let replace = arguments["replace"] as? Bool ?? true
+      try require(.publish, "upload \(count) screenshots of \(root.lastPathComponent) to App Store Connect (\(platform))")
+      final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        var error: Error?
+        func add(_ line: String) { lock.withLock { items.append(line) } }
+        var lines: [String] { lock.withLock { items } }
+      }
+      let box = Box()
+      _ = blocking {
+        do {
+          try await api.uploadScreenshots(
+            bundleID: bundleID, platform: platform, files: files, replaceExisting: replace, progress: box.add)
+        } catch { box.error = error }
+        return ""
+      }
+      if let error = box.error { throw ToolError(message: (box.lines + [error.localizedDescription]).joined(separator: "\n")) }
+      AgentPermissions.log("Uploaded \(count) screenshots of \(root.lastPathComponent) to App Store Connect")
+      return box.lines
     default:
       throw ToolError(message: "Unknown tool \(name)")
     }

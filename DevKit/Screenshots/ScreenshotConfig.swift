@@ -120,7 +120,8 @@ public struct ScreenshotConfig: Codable, Hashable, Sendable {
     /// The app's own launch arguments that open this screen, after variables are expanded.
     public var arguments: [String]
     public var environment: [String: String]
-    /// `mac`, `iphone`, `ipad`; without it, every platform the config captures.
+    /// `mac`, `iphone`, `ipad`, `duo`; without it, every platform the config captures. The iPhone Duo takes the
+    /// scenes for `duo` and the iPad's: it is captured unfolded, laid out like an iPad.
     public var platforms: [Platform]?
     /// Seconds to let the screen settle before the picture: after the app says it is ready, or after its window
     /// appears for apps without `Screenshots.prepare()`.
@@ -144,11 +145,15 @@ public struct ScreenshotConfig: Codable, Hashable, Sendable {
       self.relaunch = relaunch
     }
 
-    public func runs(on platform: Platform) -> Bool { platforms?.contains(platform) ?? true }
+    public func runs(on platform: Platform) -> Bool {
+      guard let platforms else { return true }
+      return platforms.contains(platform) || (platform == .duo && platforms.contains(.ipad))
+    }
   }
 
   public enum Platform: String, Codable, Hashable, Sendable, CaseIterable {
-    case mac, iphone, ipad
+    /// `duo`: the foldable iPhone Duo, its own display type in App Store Connect.
+    case mac, iphone, ipad, duo
   }
 }
 

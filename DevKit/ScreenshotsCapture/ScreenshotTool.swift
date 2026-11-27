@@ -7,7 +7,7 @@
       usage: dev-screenshots <command> [--project <folder>] [options]
 
         capture   take the pictures .dev/screenshots.json describes
-                    --scene <id>  --locale <code>  --platform mac|iphone|ipad  (each repeatable)
+                    --scene <id>  --locale <code>  --platform mac|iphone|ipad|duo  (each repeatable)
                     --device <simulator>  --app <Mac .app>  --ios-app <simulator .app>  --no-build
         status    which scenes the commits or the config have outdated (--json)
         check     read the config and list its problems
@@ -40,7 +40,7 @@
         case "--locale": if let v = value() { options.locales.append(v) }
         case "--platform":
           guard let v = value(), let platform = ScreenshotConfig.Platform(rawValue: v) else {
-            log("--platform is mac, iphone or ipad")
+            log("--platform is mac, iphone, ipad or duo")
             return 64
           }
           options.platforms.append(platform)

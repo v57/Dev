@@ -62,8 +62,31 @@ extension ScreenshotConfig {
         (framing.width, framing.height) = (2064, 2752)
         framing.caption.fontSize = 96
         framing.window.scale = 0.86
+      case .duo:
+        // Unfolded, landscape like the Mac's; `oriented(width:height:)` turns it for a capture of the closed phone.
+        (framing.width, framing.height) = (2853, 2007)
+        framing.caption.fontSize = 100
       }
       return framing
+    }
+
+    /// For an iPhone Duo, whose captures are landscape unfolded (2853 × 2007) and portrait closed (1398 × 2034):
+    /// the framing at the App Store size of the capture's posture, when the framing's own size is the other one.
+    public func oriented(platform: Platform, width captureWidth: Int, height captureHeight: Int) -> Framing {
+      guard platform == .duo, captureWidth > 0, captureHeight > 0,
+        (captureWidth > captureHeight) != (width > height)
+      else { return self }
+      var turned = self
+      if captureWidth > captureHeight {
+        (turned.width, turned.height) = (2853, 2007)
+        turned.caption.fontSize = 100
+        turned.window.scale = 0.82
+      } else {
+        (turned.width, turned.height) = (1398, 2034)
+        turned.caption.fontSize = 76
+        turned.window.scale = 0.86
+      }
+      return turned
     }
 
     public func background(of scene: String) -> String { backgrounds[scene] ?? background }
@@ -122,6 +145,7 @@ extension ScreenshotConfig {
       .mac: [[1280, 800], [1440, 900], [2560, 1600], [2880, 1800]],
       .iphone: [[1320, 2868], [1290, 2796], [1242, 2688], [1284, 2778], [1179, 2556], [1206, 2622]],
       .ipad: [[2064, 2752], [2048, 2732]],
+      .duo: [[2853, 2007], [1398, 2034]],
     ]
 
     /// Whether App Store Connect takes this size, in either orientation.
@@ -181,9 +205,13 @@ extension ScreenshotConfig {
     return adapted
   }
 
-  /// From a simulator's name; a UDID counts as an iPhone.
+  /// From a simulator's name or device type; a UDID counts as an iPhone.
   public static func platform(ofDevice name: String) -> Platform {
-    name.localizedCaseInsensitiveContains("ipad") ? .ipad : .iphone
+    if name.localizedCaseInsensitiveContains("ipad") { return .ipad }
+    if name.localizedCaseInsensitiveContains("iphone duo") || name.localizedCaseInsensitiveContains("iPhone-Duo") {
+      return .duo
+    }
+    return .iphone
   }
 
   /// Where a captured picture's framed version goes.
