@@ -160,7 +160,7 @@ nonisolated enum MCPServer {
             "build": ["type": "string", "description": "The build number"],
             "platform": ["type": "string", "description": "ios or macos; empty is release.env's APP_STORE_PLATFORM, else ios"]],
            required: ["project", "version", "build"]),
-      tool("upload_app_store_screenshots", "Uploads the project's framed screenshots (the first appearance, at most ten per display type and locale) to its version in preparation in App Store Connect, one screenshot set per display type: the Mac's for macos; the iPhone's, the iPad's and the iPhone Duo's for ios. replace (default true) deletes the set's current screenshots first, and the sets of smaller displays of the same device (an older version's iPhone 6.1" beside the 6.9"), which the store would show instead. Never submits for review. Needs the publish permission.",
+      tool("upload_app_store_screenshots", "Uploads the project's framed screenshots (the first appearance, at most ten per display type and locale) to its version in preparation in App Store Connect, one screenshot set per display type: the Mac's for macos; the iPhone's, the iPad's and the iPhone Duo's for ios. replace (default true) deletes the set's current screenshots first, and the sets of smaller displays of the same device (an older version's 6.1-inch iPhone set beside the 6.9-inch one), which the store would show instead. Never submits for review. Needs the publish permission.",
            ["project": projectArg,
             "platform": ["type": "string", "description": "ios or macos; empty is release.env's APP_STORE_PLATFORM, else ios"],
             "devices": ["type": "array", "items": ["type": "string"], "description": "Only these kinds: mac, iphone, ipad, duo; empty for all"],
