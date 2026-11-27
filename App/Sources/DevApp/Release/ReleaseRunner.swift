@@ -74,7 +74,7 @@ nonisolated enum ReleaseStep: String, CaseIterable, Identifiable, Sendable {
 /// What a release step builds for: Apple platforms on this Mac, Windows and Linux on a machine of that system
 /// (a UTM VM), Android cross-compiled on this Mac. release.sh's `--platform`.
 nonisolated enum ReleasePlatform: String, CaseIterable, Identifiable, Sendable {
-  case macos, ios, windows, linux, android
+  case macos, ios, tvos, visionos, windows, linux, android
 
   var id: String { rawValue }
 
@@ -82,6 +82,8 @@ nonisolated enum ReleasePlatform: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .macos: return "macOS"
     case .ios: return "iOS"
+    case .tvos: return "tvOS"
+    case .visionos: return "visionOS"
     case .windows: return "Windows"
     case .linux: return "Linux"
     case .android: return "Android"
@@ -92,6 +94,8 @@ nonisolated enum ReleasePlatform: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .macos: return "laptopcomputer"
     case .ios: return "iphone"
+    case .tvos: return "appletv"
+    case .visionos: return "visionpro"
     case .windows: return "pc"
     case .linux: return "terminal"
     case .android: return "candybarphone"

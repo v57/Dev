@@ -34,11 +34,11 @@ nonisolated struct ReleaseConfig: Equatable, Sendable {
   /// Mac at 0.1.0 can ship 1.0 for iPhone and iPad through the App Store, from an iOS target of its own.
   static let appStoreFields: [String] = ["APP_STORE_VERSION", "APP_STORE_PLATFORM", "APP_STORE_SCHEME"]
 
-  /// The platform App Store Connect gets this app for (`macos` or `ios`): APP_STORE_PLATFORM, else PLATFORM, else
-  /// macOS. Store Text and the screenshot upload write to that platform's version.
+  /// The platform App Store Connect gets this app for (`macos`, `ios`, `tvos` or `visionos`): APP_STORE_PLATFORM,
+  /// else PLATFORM, else macOS. Store Text and the screenshot upload write to that platform's version.
   var appStorePlatform: String {
     let platform = self["APP_STORE_PLATFORM"].isEmpty ? self["PLATFORM"] : self["APP_STORE_PLATFORM"]
-    return platform == "ios" ? "ios" : "macos"
+    return ["ios", "tvos", "visionos"].contains(platform) ? platform : "macos"
   }
 
   /// The other platforms' and stores' keys, written only when set (most apps ship on Apple platforms only).

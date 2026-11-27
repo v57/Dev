@@ -9,15 +9,16 @@
 #                            [--version X.Y.Z] [--build N] [--commit REV] [--no-zip] [--local] [--dry-run] STEP...
 #
 # The version: --version, else VERSION in release.env, else the Xcode project's MARKETING_VERSION. iOS ships only through
-# the App Store, whose version can run apart from the direct downloads': an ios run takes APP_STORE_VERSION when set,
-# and APP_STORE_SCHEME when the iOS app is a target of its own (Code iOS beside the Mac app's Code).
+# the App Store, whose version can run apart from the direct downloads': an ios run (tvos and visionos too) takes
+# APP_STORE_VERSION when set, and APP_STORE_SCHEME when the iOS app is a target of its own (Code iOS beside the Mac
+# app's Code).
 # --build and --commit pin the build number (else the commit count) and the commit the manifest names (else HEAD),
 # so every step of one run agrees when the branch moves on while it runs.
 # --local: a test release from this Mac's checkouts (the project's <App>-Local.xcworkspace, RELEASE_PINS=branch,
 # uncommitted changes allowed on Windows and Linux, translations from the sibling v57/Localizations checkout's last
 # commit); github and appstore refuse it.
 #
-# Platforms (--platform, else PLATFORM in release.env): macos and ios build on this Mac; windows and linux build
+# Platforms (--platform, else PLATFORM in release.env): macos, ios, tvos and visionos build on this Mac; windows and linux build
 # on another machine over SSH (--host, else WINDOWS_HOST / LINUX_HOST: Dev passes its UTM VMs), which gets the
 # project and every package it builds from on this Mac (V57_LOCAL=1), and the packages come back here; android
 # cross-compiles on this Mac (not set up yet).
@@ -162,6 +163,13 @@ read_env release.env "$RELEASE_KEYS"
 # repository) that Dev's Release Settings writes. ASC_* lines in a release.env are ignored (check refuses them).
 ASC_CONFIG="${ASC_CONFIG:-$HOME/.appstoreconnect/v57.env}"
 read_env "$ASC_CONFIG" "ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH"
+# The key signs xcodebuild in to the team for automatic signing: the archive makes or renews the profiles it needs
+# (a first tvOS or visionOS build has none) without an account in Xcode's settings, and the export uploads.
+ASC_AUTH=()
+if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_PATH" ]; then
+  ASC_AUTH=(-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyPath "$ASC_KEY_PATH")
+fi
 # --version wins over release.env's VERSION (the version the project releases next).
 VERSION="${ARG_VERSION:-$VERSION}"
 # A local test release builds from the sibling checkouts, as the project's -Local workspace does.
@@ -196,17 +204,21 @@ else CONTAINER=(); fi
 DERIVED=()
 [ -n "${DERIVED_DATA:-}" ] && DERIVED=(-derivedDataPath "$DERIVED_DATA")
 
-# The App Store's version for iOS, which ships nowhere else (VERSION stays the GitHub releases' version).
-if [ -z "$ARG_VERSION" ] && [ "$PLATFORM" = ios ] && [ -n "$APP_STORE_VERSION" ]; then VERSION="$APP_STORE_VERSION"; fi
+# The App Store's version for iOS, tvOS and visionOS, which ship nowhere else (VERSION stays the GitHub releases'
+# version).
+case "$PLATFORM" in ios|tvos|visionos) APP_STORE_ONLY=1 ;; *) APP_STORE_ONLY=0 ;; esac
+if [ -z "$ARG_VERSION" ] && [ "$APP_STORE_ONLY" = 1 ] && [ -n "$APP_STORE_VERSION" ]; then VERSION="$APP_STORE_VERSION"; fi
 # Its scheme, when the iOS app is a target apart from the Mac app's.
-if [ "$PLATFORM" = ios ] && [ -n "$APP_STORE_SCHEME" ]; then SCHEME="$APP_STORE_SCHEME"; fi
+if [ "$APP_STORE_ONLY" = 1 ] && [ -n "$APP_STORE_SCHEME" ]; then SCHEME="$APP_STORE_SCHEME"; fi
 
 APPLE=0
 case "$PLATFORM" in
   macos) APPLE=1; DESTINATION="generic/platform=macOS"; TEST_DESTINATION="${TEST_DESTINATION:-platform=macOS}" ;;
   ios) APPLE=1; DESTINATION="generic/platform=iOS" ;;
+  tvos) APPLE=1; DESTINATION="generic/platform=tvOS" ;;
+  visionos) APPLE=1; DESTINATION="generic/platform=visionOS" ;;
   windows|linux|android) DESTINATION="" ;;
-  *) echo "::fail config PLATFORM must be macos, ios, windows, linux or android"; exit 1 ;;
+  *) echo "::fail config PLATFORM must be macos, ios, tvos, visionos, windows, linux or android"; exit 1 ;;
 esac
 
 if [ -z "$VERSION" ] && [ ${#CONTAINER[@]} -gt 0 ]; then
@@ -890,7 +902,7 @@ do_archive() {
   fi
   XCB_TOOL="$tool" xcb ${CONTAINER[@]+"${CONTAINER[@]}"} -scheme "$SCHEME" -configuration "$CONFIGURATION" \
     -destination "$DESTINATION" ${DERIVED[@]+"${DERIVED[@]}"} -archivePath "$ARCHIVE" -allowProvisioningUpdates \
-    ${PINNED[@]+"${PINNED[@]}"} MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+    ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} ${PINNED[@]+"${PINNED[@]}"} MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
     ${settings[@]+"${settings[@]}"} archive \
     || fail "the archive failed"
   artifact archive "$ARCHIVE"
@@ -1233,7 +1245,7 @@ do_appstore() {
   step appstore
   [ "$APP_STORE" = yes ] || { skip "APP_STORE is not yes"; return; }
   [ "$LOCAL" = 0 ] || fail "a --local build is a test build from this Mac's checkouts: uploads come from the pinned packages"
-  apple_only "App Store Connect takes macOS and iOS archives" || return 0
+  apple_only "App Store Connect takes macOS, iOS, tvOS and visionOS archives" || return 0
   [ -d "$ARCHIVE" ] || [ "$DRY_RUN" = 1 ] || fail "no archive at $ARCHIVE (run the archive step)"
   local options="$OUT/ExportOptions-app-store.plist"
   cat >"$options" <<PLIST
@@ -1246,13 +1258,8 @@ do_appstore() {
   <key>signingStyle</key><string>automatic</string>
 </dict></plist>
 PLIST
-  local auth=()
-  if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_PATH" ]; then
-    auth=(-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-          -authenticationKeyPath "$ASC_KEY_PATH")
-  fi
   xcb -exportArchive -archivePath "$ARCHIVE" -exportPath "$OUT/app-store" -exportOptionsPlist "$options" \
-    -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} || fail "the App Store Connect upload failed"
+    -allowProvisioningUpdates ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} || fail "the App Store Connect upload failed"
   echo "uploaded $VERSION ($BUILD_NUMBER) to App Store Connect"
   # Dev waits for App Store Connect to process the build and attaches it to the version (in-process, with the key):
   # this script only says which build it uploaded.

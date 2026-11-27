@@ -458,8 +458,8 @@ struct WorkflowsView: View {
             Button(step.title) { add(Workflow.Step(id: uniqueID(step.rawValue, in: workflow), name: step.title, kind: .release, releaseStep: step.rawValue), to: workflow) }
           }
           Divider()
-          // An archive for another platform: on this Mac (iOS, Android), or on the VM of its system.
-          ForEach([ReleasePlatform.macos, .ios, .android]) { platform in
+          // An archive for another platform: on this Mac (iOS, tvOS, visionOS, Android), or on the VM of its system.
+          ForEach([ReleasePlatform.macos, .ios, .tvos, .visionos, .android]) { platform in
             Button("Archive for \(platform.title)", systemImage: platform.systemImage) {
               add(archiveStep(platform, runner: "mac", in: workflow), to: workflow)
             }
