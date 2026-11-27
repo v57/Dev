@@ -434,7 +434,7 @@ import Testing
 
   private func appStoreStub() -> Stub {
     Stub([
-      "GET /v1/apps?filter[bundleId]=dev.v57.app": (200, ["data": [["id": "A1"]]]),
+      "GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [attributes("A1", ["bundleId": "dev.v57.app"])]]),
       "GET /v1/apps/A1/appInfos": (200, ["data": [attributes("I1", ["state": "PREPARE_FOR_SUBMISSION"])]]),
       "GET /v1/appInfos/I1/appInfoLocalizations?limit=50": (200, ["data": [
         attributes("IL1", ["locale": "en-US", "name": "Old Name", "subtitle": "Old Sub"]),
@@ -542,7 +542,7 @@ import Testing
 
   @Test func anUploadedBuildIsAttachedOnceProcessed() async throws {
     let stub = Stub([
-      "GET /v1/apps?filter[bundleId]=dev.v57.app": (200, ["data": [["id": "A1"]]]),
+      "GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [attributes("A1", ["bundleId": "dev.v57.app"])]]),
       "GET /v1/apps/A1/appStoreVersions?filter[platform]=IOS&limit=50": (200, ["data": [
         attributes("V1", ["versionString": "1.0", "appVersionState": "READY_FOR_DISTRIBUTION"]),
       ]]),
@@ -570,7 +570,7 @@ import Testing
   }
 
   @Test func aBuildThatNeverProcessesFailsAfterTheTimeout() async throws {
-    let stub = Stub(["GET /v1/apps?filter[bundleId]=dev.v57.app": (200, ["data": [["id": "A1"]]])])
+    let stub = Stub(["GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [attributes("A1", ["bundleId": "dev.v57.app"])]])])
     stub.answers["GET /v1/builds?filter[app]=A1&filter[version]=5&filter[preReleaseVersion.version]=1.0&filter[preReleaseVersion.platform]=IOS&limit=1"] =
       (200, ["data": [attributes("B1", ["processingState": "PROCESSING"])]])
     let api = AppStoreConnectAPI(keyID: "K", issuerID: "I", privateKey: P256.Signing.PrivateKey(), send: stub.send)
@@ -583,12 +583,75 @@ import Testing
     #expect(AppStoreUploadRequest.file(fromMarker: "::publish appstore /tmp/a b.json")?.path == "/tmp/a b.json")
   }
 
+  @Test func theAppIsTheOneWithTheSameBundleIDNotTheFilterFirst() async throws {
+    // App Store Connect's filter answers every dev.v57.* app for dev.v57.dev
+    let stub = Stub(["GET /v1/apps?filter[bundleId]=dev.v57.dev&limit=200": (200, ["data": [
+      attributes("HUB", ["bundleId": "dev.v57.Hub"]), attributes("DEV", ["bundleId": "dev.v57.dev"]),
+    ]])])
+    stub.answers["GET /v1/apps?filter[bundleId]=dev.v57.other&limit=200"] = (200, ["data": [attributes("HUB", ["bundleId": "dev.v57.Hub"])]])
+    let api = AppStoreConnectAPI(keyID: "K", issuerID: "I", privateKey: P256.Signing.PrivateKey(), send: stub.send)
+    #expect(try await api.appID(bundleID: "dev.v57.dev") == "DEV")
+    #expect(try await api.app(bundleID: "dev.v57.other") == nil)
+  }
+
+  @Test func submissionInfoSetsContentRightsAFreePriceAndTheBuildsExportCompliance() async throws {
+    let stub = Stub([
+      "GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [attributes("A1", ["bundleId": "dev.v57.app"])]]),
+      "PATCH /v1/apps/A1": (200, ["data": [:]]),
+      "GET /v1/appPriceSchedules/A1/manualPrices?limit=1": (200, ["data": []]),
+      "GET /v1/apps/A1/appPricePoints?filter[territory]=USA&limit=200": (200, [
+        "data": [attributes("P099", ["customerPrice": "0.99"])], "links": ["next": "https://api.appstoreconnect.apple.com/v1/next"],
+      ]),
+      "GET /v1/next": (200, ["data": [attributes("P0", ["customerPrice": "0.0"])]]),
+      "POST /v1/appPriceSchedules": (201, ["data": [:]]),
+      "GET /v1/apps/A1/appStoreVersions?filter[platform]=IOS&limit=20&include=build": (200, ["data": [[
+        "id": "V1", "attributes": ["versionString": "1.0", "appVersionState": "PREPARE_FOR_SUBMISSION"],
+        "relationships": ["build": ["data": ["type": "builds", "id": "B1"]]],
+      ]]]),
+      "GET /v1/builds/B1": (200, ["data": attributes("B1", ["version": "243", "usesNonExemptEncryption": NSNull()])]),
+      "PATCH /v1/builds/B1": (200, ["data": [:]]),
+    ])
+    let api = AppStoreConnectAPI(keyID: "K", issuerID: "I", privateKey: P256.Signing.PrivateKey(), send: stub.send)
+    _ = try await AppStoreSubmission.apply(
+      api: api, bundleID: "dev.v57.app", platform: "ios", version: nil,
+      answers: .init(thirdPartyContent: false, free: true, usesNonExemptEncryption: false))
+    let writes = Dictionary(stub.writes().map { ($0.line, $0.body) }, uniquingKeysWith: { first, _ in first })
+    #expect(Set(writes.keys) == ["PATCH /v1/apps/A1", "POST /v1/appPriceSchedules", "PATCH /v1/builds/B1"])
+    let rights = (writes["PATCH /v1/apps/A1"]?["data"] as? [String: Any])?["attributes"] as? [String: Any]
+    #expect(rights?["contentRightsDeclaration"] as? String == "DOES_NOT_USE_THIRD_PARTY_CONTENT")
+    let price = (writes["POST /v1/appPriceSchedules"]?["included"] as? [[String: Any]])?.first
+    let point = ((price?["relationships"] as? [String: Any])?["appPricePoint"] as? [String: Any])?["data"] as? [String: Any]
+    #expect(point?["id"] as? String == "P0")
+    let build = (writes["PATCH /v1/builds/B1"]?["data"] as? [String: Any])?["attributes"] as? [String: Any]
+    #expect(build?["usesNonExemptEncryption"] as? Bool == false)
+  }
+
+  @Test func submissionInfoLeavesAnExistingPriceAndAnsweredBuildAlone() async throws {
+    let stub = Stub([
+      "GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [
+        attributes("A1", ["bundleId": "dev.v57.app", "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"]),
+      ]]),
+      "GET /v1/appPriceSchedules/A1/manualPrices?limit=1": (200, ["data": [attributes("M1", [:])]]),
+      "GET /v1/apps/A1/appStoreVersions?filter[platform]=IOS&limit=20&include=build": (200, ["data": [[
+        "id": "V1", "attributes": ["versionString": "1.0", "appVersionState": "PREPARE_FOR_SUBMISSION"],
+        "relationships": ["build": ["data": ["type": "builds", "id": "B1"]]],
+      ]]]),
+      "GET /v1/builds/B1": (200, ["data": attributes("B1", ["version": "243", "usesNonExemptEncryption": true])]),
+    ])
+    let api = AppStoreConnectAPI(keyID: "K", issuerID: "I", privateKey: P256.Signing.PrivateKey(), send: stub.send)
+    let lines = try await AppStoreSubmission.apply(
+      api: api, bundleID: "dev.v57.app", platform: "ios", version: nil,
+      answers: .init(thirdPartyContent: false, free: true, usesNonExemptEncryption: false))
+    #expect(stub.writes().isEmpty)
+    #expect(lines.contains { $0.contains("a new build is needed") })
+  }
+
   @Test func appStoreStatusReportsBuildsAndWhatIsMissingWithoutContactValues() async throws {
     let build = ["id": "B7", "type": "builds",
                  "attributes": ["version": "42", "processingState": "VALID", "uploadedDate": "2026-11-23T10:00:00Z"],
                  "relationships": ["preReleaseVersion": ["data": ["id": "P1", "type": "preReleaseVersions"]]]] as [String: Any]
     let stub = Stub([
-      "GET /v1/apps?filter[bundleId]=dev.v57.app": (200, ["data": [attributes("A1", ["name": "App", "sku": "app"])]]),
+      "GET /v1/apps?filter[bundleId]=dev.v57.app&limit=200": (200, ["data": [attributes("A1", ["name": "App", "sku": "app", "bundleId": "dev.v57.app"])]]),
       "GET /v1/builds?filter[app]=A1&sort=-uploadedDate&limit=10&include=preReleaseVersion":
         (200, ["data": [build], "included": [attributes("P1", ["version": "1.0", "platform": "IOS"])]]),
       "GET /v1/apps/A1/appStoreVersions?filter[platform]=IOS&limit=20&include=build": (200, ["data": [

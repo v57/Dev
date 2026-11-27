@@ -55,9 +55,7 @@ nonisolated struct AppStoreConnectText: StoreService {
   }
 
   private func load(version wanted: String?) async throws -> Context {
-    let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
-    let apps = AppStoreConnectAPI.data(try await api.request("GET", "/v1/apps?filter[bundleId]=\(encoded)"))
-    guard let appID = apps.first?["id"] as? String else {
+    guard let appID = try await api.app(bundleID: bundleID)?["id"] as? String else {
       throw StoreTextError("App Store Connect has no app with the bundle ID \(bundleID).")
     }
     // The app info being prepared, when there's one; the live one takes no changes.
@@ -80,7 +78,7 @@ nonisolated struct AppStoreConnectText: StoreService {
       context.ageRating = StoreAgeRating.json(fromAttributes: declaration["attributes"] as? [String: Any] ?? [:])
     }
 
-    let ascPlatform = platform == "macos" ? "MAC_OS" : "IOS"
+    let ascPlatform = AppStoreConnectAPI.ascPlatform(platform)
     let versions = AppStoreConnectAPI.data(try await api.request(
       "GET", "/v1/apps/\(appID)/appStoreVersions?filter[platform]=\(ascPlatform)&limit=20"))
     let state = { (item: [String: Any]) in

@@ -255,9 +255,17 @@ nonisolated struct AppStoreConnectAPI: Sendable {
     attribute(version, "appVersionState") as? String ?? attribute(version, "appStoreState") as? String ?? ""
   }
 
-  func appID(bundleID: String) async throws -> String {
+  /// The app with this bundle ID, or nil. App Store Connect's filter matches loosely (`dev.v57.dev` answers every
+  /// `dev.v57.*` app, Hub's first), so the answer is the one whose bundle ID is the same.
+  func app(bundleID: String) async throws -> [String: Any]? {
     let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
-    guard let id = Self.data(try await request("GET", "/v1/apps?filter[bundleId]=\(encoded)")).first?["id"] as? String else {
+    let apps = Self.data(try await request("GET", "/v1/apps?filter[bundleId]=\(encoded)&limit=200"))
+    let id = { (app: [String: Any]) in Self.attribute(app, "bundleId") as? String ?? "" }
+    return apps.first { id($0) == bundleID } ?? apps.first { id($0).caseInsensitiveCompare(bundleID) == .orderedSame }
+  }
+
+  func appID(bundleID: String) async throws -> String {
+    guard let id = try await app(bundleID: bundleID)?["id"] as? String else {
       throw Failure(message: "App Store Connect has no app with the bundle ID \(bundleID). Add it in App Store Connect ▸ Apps first.")
     }
     return id

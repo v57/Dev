@@ -166,6 +166,18 @@ nonisolated enum MCPServer {
             "devices": ["type": "array", "items": ["type": "string"], "description": "Only these kinds: mac, iphone, ipad, duo; empty for all"],
             "replace": ["type": "boolean"]],
            required: ["project"]),
+      tool("set_app_store_submission_info", "Answers what App Store Connect asks before a submission that Store Text doesn't hold: the content rights declaration (thirdPartyContent), a free price when the app has none (free: true; an existing price stays), and the export compliance of the build attached to the version in preparation on the platform (usesNonExemptEncryption; a build that already answers keeps it). Leave out what shouldn't change. App Privacy has no API. Never submits for review. Needs the publish permission.",
+           ["project": projectArg,
+            "platform": ["type": "string", "description": "ios, macos, tvos or visionos; empty is release.env's APP_STORE_PLATFORM, else ios"],
+            "version": ["type": "string", "description": "The version whose build gets the export compliance answer; empty is the one in preparation"],
+            "thirdPartyContent": ["type": "boolean"], "free": ["type": "boolean"], "usesNonExemptEncryption": ["type": "boolean"]],
+           required: ["project"]),
+      tool("publish_store_text", "Sends the project's store text to App Store Connect, as Store Text's Publish does: only what differs from what's live, never clearing a field, never submitting for review. fields limits it to those fields (e.g. review-contact, review-notes, age-rating); empty sends every difference. Answers what was sent and what wasn't. Needs the publish permission.",
+           ["project": projectArg,
+            "platform": ["type": "string", "description": "ios, macos, tvos or visionos; empty is release.env's APP_STORE_PLATFORM, else ios"],
+            "version": ["type": "string", "description": "The version; empty is the one in preparation"],
+            "fields": ["type": "array", "items": ["type": "string"]]],
+           required: ["project"]),
     ]
   }
 
@@ -418,6 +430,63 @@ nonisolated enum MCPServer {
       }
       if let error = box.error { throw ToolError(message: (box.lines + [error.localizedDescription]).joined(separator: "\n")) }
       AgentPermissions.log("Uploaded \(count) screenshots of \(root.lastPathComponent) to App Store Connect")
+      return box.lines
+    case "set_app_store_submission_info":
+      let root = try project(arguments)
+      let (api, bundleID, platform) = try appStoreConnect(root, arguments)
+      let version = (arguments["version"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      let answers = AppStoreSubmission.Answers(
+        thirdPartyContent: arguments["thirdPartyContent"] as? Bool, free: arguments["free"] as? Bool ?? false,
+        usesNonExemptEncryption: arguments["usesNonExemptEncryption"] as? Bool)
+      try require(.publish, "set the content rights, price and export compliance of \(root.lastPathComponent) in App Store Connect")
+      final class Box: @unchecked Sendable { var value: Result<[String], Error> = .success([]) }
+      let box = Box()
+      _ = blocking {
+        do {
+          box.value = .success(try await AppStoreSubmission.apply(
+            api: api, bundleID: bundleID, platform: platform, version: version, answers: answers))
+        } catch { box.value = .failure(error) }
+        return ""
+      }
+      let lines = try box.value.get()
+      AgentPermissions.log("Set the submission info of \(root.lastPathComponent) in App Store Connect")
+      return lines
+    case "publish_store_text":
+      let root = try project(arguments)
+      let (api, bundleID, platform) = try appStoreConnect(root, arguments)
+      let fields = try Set((arguments["fields"] as? [String] ?? []).map(storeField))
+      let wanted = (arguments["version"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      try require(.publish, "publish the store text of \(root.lastPathComponent) to App Store Connect")
+      let texts = StoreTexts(root: root)
+      let service = AppStoreConnectText(api: api, bundleID: bundleID, platform: platform)
+      final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        var error: Error?
+        func add(_ line: String) { lock.withLock { items.append(line) } }
+        var lines: [String] { lock.withLock { items } }
+      }
+      let box = Box()
+      _ = blocking {
+        do {
+          let live = try await service.fetch(version: wanted)
+          let version = wanted ?? live.version
+          var plan = texts.publishPlan(destination: .appStore, live: live, version: version)
+          if !fields.isEmpty { plan.changes.removeAll { !fields.contains($0.field) } }
+          for line in plan.skipped where fields.isEmpty || fields.contains(where: { line.hasPrefix($0.title) }) {
+            box.add("Not sent: \(line)")
+          }
+          for line in plan.overLimit { box.add("Over the limit: \(line)") }
+          guard !plan.changes.isEmpty else { box.add("Nothing differs from App Store Connect."); return "" }
+          try await service.publish(plan.changes, version: version, progress: box.add)
+          try texts.markPublished(plan.changes, destination: .appStore, version: version)
+          box.add("Sent: \(plan.changes.map { $0.title + ($0.locale.map { " · \($0)" } ?? "") }.joined(separator: ", "))")
+        } catch { box.error = error }
+        return ""
+      }
+      if let error = box.error { throw ToolError(message: (box.lines + [error.localizedDescription]).joined(separator: "\n")) }
+      announce(root)
+      AgentPermissions.log("Published the store text of \(root.lastPathComponent) to App Store Connect")
       return box.lines
     default:
       throw ToolError(message: "Unknown tool \(name)")

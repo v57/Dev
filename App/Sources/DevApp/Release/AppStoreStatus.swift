@@ -14,9 +14,7 @@ nonisolated enum AppStoreStatus {
     -> [String: Any]
   {
     let ascPlatform = AppStoreConnectAPI.ascPlatform(platform)
-    let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
-    guard let app = AppStoreConnectAPI.data(try await api.request("GET", "/v1/apps?filter[bundleId]=\(encoded)")).first,
-      let appID = app["id"] as? String
+    guard let app = try await api.app(bundleID: bundleID), let appID = app["id"] as? String
     else {
       return ["bundleID": bundleID, "app": NSNull(),
               "missing": ["App Store Connect has no app with the bundle ID \(bundleID): add it in App Store Connect ▸ Apps"]]
@@ -113,7 +111,10 @@ nonisolated enum AppStoreStatus {
         for field in empty where ["description", "keywords", "supportUrl"].contains(field) {
           missing.append("\(code): \(field)")
         }
-        if !shots.keys.contains(where: { $0.hasPrefix("APP_IPHONE") }) { missing.append("\(code): iPhone screenshots") }
+        // The platform's required set: the Mac's, the Apple TV's, Vision Pro's, else the iPhone's
+        let required = ["MAC_OS": ("APP_DESKTOP", "Mac"), "TV_OS": ("APP_APPLE_TV", "Apple TV"),
+                        "VISION_OS": ("APP_APPLE_VISION_PRO", "Apple Vision Pro")][ascPlatform] ?? ("APP_IPHONE", "iPhone")
+        if !shots.keys.contains(where: { $0.hasPrefix(required.0) }) { missing.append("\(code): \(required.1) screenshots") }
       }
       detail["locales"] = locales
 
