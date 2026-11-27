@@ -43,7 +43,7 @@ The package is `DevKit/` in this repo (`Package.swift` at the root):
 | `variables` | none | `$NAME` / `${NAME}` in arguments and environment; `$ROOT` is the project root |
 | `watch` | the whole repo | paths whose commits outdate the pictures |
 | `mac` | `{ "window": [1440, 900] }` when there's no `ios` | `window` in points (Retina pictures are twice that), `activate` (off by default: the app stays in the background, and ComponentKit apps still draw the focused look through `-KitAppearsActive YES`; `true` brings it forward once and every picture waits until it is focused), `app` |
-| `ios` | none | `devices` (simulator names), `cleanStatusBar` (9:41, full bars, on by default), `app` |
+| `ios` | none | `devices` (simulator names), `cleanStatusBar` (9:41, full bars, on by default), `app`, `scheme` (the iOS app's own scheme, when it isn't `build`'s) |
 | `framing` | none | how Dev's Screenshots tool frames the pictures for the App Store: see below |
 | scene `id` | required | the file name; no spaces or slashes |
 | scene `arguments`, `environment` | none | the app's own launch arguments for this screen |

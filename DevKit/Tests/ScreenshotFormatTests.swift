@@ -40,6 +40,15 @@ struct ScreenshotConfigTests {
     #expect(config.problems().isEmpty)
   }
 
+  @Test func theIOSAppCanHaveItsOwnScheme() throws {
+    let json = #"{ "ios": { "devices": ["iPhone Duo"], "scheme": "Code iOS" }, "scenes": [{ "id": "a" }] }"#
+    let config = try JSONDecoder().decode(ScreenshotConfig.self, from: Data(json.utf8))
+    #expect(config.ios?.scheme == "Code iOS")
+    let saved = String(decoding: try JSONEncoder().encode(config.ios), as: UTF8.self)
+    #expect(saved.contains("Code iOS"))
+    #expect(ScreenshotConfig.IOS(devices: ["iPhone Duo"]).scheme == nil)
+  }
+
   @Test func anIOSOnlyConfigCapturesNoMac() throws {
     let json = #"{ "ios": { "devices": ["iPhone 17 Pro Max"] }, "scenes": [{ "id": "a" }] }"#
     let config = try JSONDecoder().decode(ScreenshotConfig.self, from: Data(json.utf8))

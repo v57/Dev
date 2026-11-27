@@ -104,12 +104,15 @@ public struct ScreenshotConfig: Codable, Hashable, Sendable {
     public var devices: [String]
     /// A built simulator app, relative to the root, instead of building `build`.
     public var app: String?
+    /// The iOS app's own scheme, when it isn't `build`'s (Code iOS beside the Mac app's Code).
+    public var scheme: String?
     /// 9:41, full battery and bars, as in Apple's pictures.
     public var cleanStatusBar: Bool
 
-    public init(devices: [String], app: String? = nil, cleanStatusBar: Bool = true) {
+    public init(devices: [String], app: String? = nil, scheme: String? = nil, cleanStatusBar: Bool = true) {
       self.devices = devices
       self.app = app
+      self.scheme = scheme
       self.cleanStatusBar = cleanStatusBar
     }
   }
@@ -247,13 +250,14 @@ extension ScreenshotConfig.Mac {
 }
 
 extension ScreenshotConfig.IOS {
-  private enum CodingKeys: String, CodingKey { case devices, app, cleanStatusBar }
+  private enum CodingKeys: String, CodingKey { case devices, app, scheme, cleanStatusBar }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     self.init(
       devices: try c.decodeIfPresent([String].self, forKey: .devices) ?? [],
       app: try c.decodeIfPresent(String.self, forKey: .app),
+      scheme: try c.decodeIfPresent(String.self, forKey: .scheme),
       cleanStatusBar: try c.decodeIfPresent(Bool.self, forKey: .cleanStatusBar) ?? true)
   }
 
@@ -261,6 +265,7 @@ extension ScreenshotConfig.IOS {
     var c = encoder.container(keyedBy: CodingKeys.self)
     try c.encode(devices, forKey: .devices)
     try c.encodeIfPresent(app, forKey: .app)
+    try c.encodeIfPresent(scheme, forKey: .scheme)
     if !cleanStatusBar { try c.encode(cleanStatusBar, forKey: .cleanStatusBar) }
   }
 }

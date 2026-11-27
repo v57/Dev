@@ -175,7 +175,8 @@
         guard FileManager.default.fileExists(atPath: app.path) else { throw CaptureError("there is no app at \(app.path)") }
         return app
       }
-      guard let build = config.build else { throw CaptureError("the config has neither build nor ios.app") }
+      guard var build = config.build else { throw CaptureError("the config has neither build nor ios.app") }
+      if let scheme = ios.scheme { build.scheme = scheme }
       if options.skipBuild {
         let products = AppBuilder.products(build, for: .simulator, root: root)
         if let app = AppBuilder.findApp(in: products, named: build.scheme) { return app }
