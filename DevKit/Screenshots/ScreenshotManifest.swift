@@ -95,8 +95,11 @@ public struct ScreenshotManifest: Codable, Hashable, Sendable {
   public func merging(_ newer: ScreenshotManifest) -> ScreenshotManifest {
     let taken = Set(newer.shots.map(\.key))
     let tried = taken.union(newer.failures.map(\.key))
+    // A picture written again replaces whatever said it was that file: the iPhone Duo's were `iphone` shots before
+    // it was a platform of its own, and the old entry framed the new picture as an iPhone's.
+    let files = Set(newer.shots.map(\.file))
     return ScreenshotManifest(
-      shots: shots.filter { !taken.contains($0.key) } + newer.shots,
+      shots: shots.filter { !taken.contains($0.key) && !files.contains($0.file) } + newer.shots,
       failures: failures.filter { !tried.contains($0.key) } + newer.failures)
   }
 

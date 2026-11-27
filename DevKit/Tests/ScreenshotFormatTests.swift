@@ -354,6 +354,19 @@ struct ScreenshotManifestTests {
     #expect(merged.shots.first { $0.scene == "b" }?.taken.build == 1)
   }
 
+  @Test func aPictureWrittenAgainReplacesItsOlderEntry() {
+    var duo = Self.shot("a", build: 1, commit: "x")
+    duo.platform = .iphone
+    duo.device = "iPhone Duo"
+    var newer = duo
+    newer.platform = .duo
+    newer.taken.build = 2
+    let merged = ScreenshotManifest(shots: [duo, Self.shot("b", build: 1, commit: "x")])
+      .merging(ScreenshotManifest(shots: [newer]))
+    #expect(merged.shots.filter { $0.file == duo.file }.map(\.platform) == [.duo])
+    #expect(merged.shots.count == 2)
+  }
+
   @Test func aFailedRetryKeepsTheOlderPicture() {
     let old = ScreenshotManifest(shots: [Self.shot("a", build: 1, commit: "x")])
     let failure = ScreenshotManifest.Failure(
