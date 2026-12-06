@@ -1,6 +1,7 @@
 //  An app icon from flat sources (one background color, one glyph color, opacity allowed) in the style Icon
 //  Composer gives them: the export is an `AppIcon.icon` with Liquid Glass (top light, translucent glyph, shadow,
-//  specular edge), and actool's render of it is the preview and the AppIcon set for older systems.
+//  specular edge), and this Mac's drawing of its compiled catalog (`SystemIconCompositor`, actool's fallbacks where
+//  that isn't available) is the preview and the AppIcon set for older systems.
 //
 
 import Foundation
@@ -162,7 +163,7 @@ public nonisolated struct IconColor: Hashable, Sendable {
 
 /// Builds an icon from flat sources: an Icon Composer `AppIcon.icon` (the background color as its automatic
 /// gradient, the glyph as one glass layer filled with the glyph color, Hub's shadow, specular and translucency), and
-/// an AppIcon set of actool's flattened render of it, so the icon looks the same on systems before macOS 26.
+/// an AppIcon set of the system's drawing of it, so the icon looks the same on systems before macOS 26.
 public enum IconGenerator {
   /// Whether this system renders icons (actool and SF Symbols: the Mac).
   public static let isAvailable = true
@@ -220,39 +221,61 @@ public enum IconGenerator {
 
   // MARK: - render
 
-  /// Icon Composer's look of an icon, as actool renders it for systems before macOS 26: straight RGBA pixels by
-  /// size (32, 64, 256, 512 and 1024), and the size of the compiled Assets.car.
+  /// An icon as this Mac draws it: every look by pixel size (IconServices' compositor, the system's current design),
+  /// and the size of the compiled Assets.car. Where IconServices can't draw it, the default look is actool's
+  /// flattened fallbacks (32, 64, 256, 512 and 1024 px, in the design actool was built with) and the others are
+  /// missing.
   public nonisolated struct Render: Sendable {
-    public var pixels: [Int: [UInt8]]
+    /// Each look's straight RGBA pixels by size.
+    public var looks: [IconLook: [Int: [UInt8]]]
     public var catalogBytes: Int
 
-    /// The largest render scaled to `size`, unless actool drew that size itself.
+    /// The default look's pixels by size: what the exported AppIcon set holds.
+    public var pixels: [Int: [UInt8]] { looks[.default] ?? [:] }
+
+    /// The default look at `size`: the render of that size, else the next larger one scaled.
     public func pixels(size: Int) -> [UInt8] {
+      let pixels = pixels
       if let exact = pixels[size] { return exact }
       let source = pixels.keys.filter { $0 >= size }.min() ?? pixels.keys.max() ?? 0
       return IconGenerator.scaled(pixels[source] ?? [], from: source, to: size)
     }
 
-    /// The largest render, for display.
-    public var image: Image? {
-      guard let size = pixels.keys.max(), let data = pixels[size],
-        let image = IconGenerator.image(data, size: size)
-      else { return nil }
-      return Image(nsImage: image)
+    /// The look for display, every size in one image (the size drawn picks its render); nil where it's missing.
+    public func image(_ look: IconLook) -> Image? {
+      guard let bySize = looks[look], let largest = bySize.keys.max() else { return nil }
+      let image = NSImage(size: NSSize(width: largest, height: largest))
+      for (size, data) in bySize.sorted(by: { $0.key < $1.key }) {
+        guard let cg = IconGenerator.cgImage(data, size: size) else { continue }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        rep.size = image.size
+        image.addRepresentation(rep)
+      }
+      return image.representations.isEmpty ? nil : Image(nsImage: image)
     }
+
+    /// The default look, for display.
+    public var image: Image? { image(.default) }
   }
 
-  /// Writes the icon to a temporary `AppIcon.icon` and compiles it with actool.
-  public static func render(symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor) async throws -> Render {
+  /// The pixel sizes the system draws each look at: the AppIcon set's, which also cover the preview's.
+  static let renderSizes = [16, 32, 64, 128, 256, 512, 1024]
+
+  /// Writes the icon to a temporary `AppIcon.icon`, compiles it with actool and draws its looks as this Mac does;
+  /// Tinted takes `tint` (the system's own tint is the accent color).
+  public static func render(
+    symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor, tint: IconColor
+  ) async throws -> Render {
     let work = FileManager.default.temporaryDirectory
       .appendingPathComponent("dev-icon-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: work) }
     let icon = try writeIconComposer(symbol: symbol, scale: scale, background: background, glyph: glyph, to: work)
-    return try await Task.detached(priority: .userInitiated) { try compile(icon, in: work) }.value
+    return try await Task.detached(priority: .userInitiated) { try compile(icon, in: work, tint: tint) }.value
   }
 
-  /// actool's catalog of `icon`, opened as a bundle so AppKit decodes the app icon's renditions.
-  nonisolated private static func compile(_ icon: URL, in work: URL) throws -> Render {
+  /// actool's catalog of `icon`, drawn by IconServices, or else opened as a bundle so AppKit decodes actool's
+  /// fallback renditions.
+  nonisolated private static func compile(_ icon: URL, in work: URL, tint: IconColor) throws -> Render {
     let app = work.appendingPathComponent("Render.app/Contents", isDirectory: true)
     let resources = app.appendingPathComponent("Resources", isDirectory: true)
     try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
@@ -274,6 +297,12 @@ public enum IconGenerator {
     guard process.terminationStatus == 0, FileManager.default.fileExists(atPath: catalog.path) else {
       throw IconError.actoolFailed(log.trimmingCharacters(in: .whitespacesAndNewlines))
     }
+    let bytes = (try? FileManager.default.attributesOfItem(atPath: catalog.path)[.size] as? Int) ?? 0
+    if let looks = SystemIconCompositor.render(
+      catalog: catalog, name: "AppIcon", looks: IconLook.allCases, sizes: renderSizes, tint: tint)
+    {
+      return Render(looks: looks, catalogBytes: bytes)
+    }
     // A bundle identifier of its own, so no cached bundle answers for this one.
     let info = #"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.v57.dev.icon.\#(UUID().uuidString)</string></dict></plist>"#
     try Data(info.utf8).write(to: app.appendingPathComponent("Info.plist"))
@@ -286,19 +315,19 @@ public enum IconGenerator {
       pixels[rep.pixelsWide] = straightRGBA(cg, size: rep.pixelsWide)
     }
     guard !pixels.isEmpty else { throw IconError.actoolFailed("the app icon has no pictures") }
-    let bytes = (try? FileManager.default.attributesOfItem(atPath: catalog.path)[.size] as? Int) ?? 0
-    return Render(pixels: pixels, catalogBytes: bytes)
+    return Render(looks: [.default: pixels], catalogBytes: bytes)
   }
 
   // MARK: - export
 
-  /// Writes the project's `AppIcon.icon` and `Assets.xcassets/AppIcon.appiconset` (actool's render as lossless PNGs:
-  /// a palette bands the glass and rings the shadow; actool compiles the set only where there is no `.icon`), both
-  /// into `outDir`.
+  /// Writes the project's `AppIcon.icon` and `Assets.xcassets/AppIcon.appiconset` (the default look as this Mac
+  /// draws it, as lossless PNGs: a palette bands the glass and rings the shadow; actool compiles the set only where
+  /// there is no `.icon`), both into `outDir`.
   public static func export(symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor, to outDir: URL)
     async throws
   {
-    let render = try await render(symbol: symbol, scale: scale, background: background, glyph: glyph)
+    let render = try await render(
+      symbol: symbol, scale: scale, background: background, glyph: glyph, tint: IconColor(.accentColor))
     _ = try writeIconComposer(symbol: symbol, scale: scale, background: background, glyph: glyph, to: outDir)
     let sizes = [1024, 16, 32, 64, 128, 256, 512]
     let files = try await Task.detached(priority: .userInitiated) {
@@ -377,7 +406,7 @@ public enum IconGenerator {
     return NSImage(cgImage: cg, size: NSSize(width: size, height: size))
   }
 
-  nonisolated private static func cgImage(_ pixels: [UInt8], size: Int) -> CGImage? {
+  nonisolated static func cgImage(_ pixels: [UInt8], size: Int) -> CGImage? {
     guard pixels.count == size * size * 4, let provider = CGDataProvider(data: Data(pixels) as CFData) else {
       return nil
     }
@@ -435,16 +464,18 @@ public enum IconGenerator {
   public static let isAvailable = false
 
   public nonisolated struct Render: Sendable {
-    public var pixels: [Int: [UInt8]]
+    public var looks: [IconLook: [Int: [UInt8]]]
     public var catalogBytes: Int
 
+    public var pixels: [Int: [UInt8]] { looks[.default] ?? [:] }
     public func pixels(size: Int) -> [UInt8] { pixels[size] ?? [] }
+    public func image(_ look: IconLook) -> Image? { nil }
     public var image: Image? { nil }
   }
 
-  public static func render(symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor) async throws
-    -> Render
-  { throw IconError.unavailable }
+  public static func render(
+    symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor, tint: IconColor
+  ) async throws -> Render { throw IconError.unavailable }
 
   public static func export(symbol: String, scale: CGFloat, background: IconColor, glyph: IconColor, to outDir: URL)
     async throws

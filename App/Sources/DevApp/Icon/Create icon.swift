@@ -11,7 +11,7 @@ import ComponentKit
 import SwiftUI
 
 /// An icon's flat sources: one background color and one glyph color (opacity allowed). Icon Composer adds the
-/// rest: the background's top light, the glyph's glass, its shadow and specular edge.
+/// rest: the glyph's glass, its shadow and specular edge, and the light the system's design gives them.
 struct IconSettings: Hashable {
   var symbol: String = "hammer.fill"
   /// Glyph size as a fraction of the 50% baseline (±). Range 0.5...2.0 (50%–200%).
@@ -22,7 +22,7 @@ struct IconSettings: Hashable {
 
 @Observable class CreateIcon {
   var settings: IconSettings = IconSettings()
-  /// actool's render of `rendered`, the settings it was made from.
+  /// This Mac's drawing of `rendered` in every look, the settings it was made from.
   var render: IconGenerator.Render?
   var rendered: IconSettings?
   var isRendering = false
@@ -33,7 +33,8 @@ struct CreateIconView: View {
   @Environment(CreateIcon.self) var create
   @State private var isExporting = false
   @State private var alertMessage: String?
-  /// Which macOS 26 icon appearance the preview shows.
+  @State private var choosingSymbol = false
+  /// Which icon appearance the preview shows.
   @State private var appearance: IconAppearance = .default
 
   /// Non-nil binds this instance to a selected sidebar project (P40): the
@@ -61,6 +62,10 @@ struct CreateIconView: View {
     }
     .kitNotice(
       alertMessage ?? "", isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } }))
+    .kitSheet(isPresented: $choosingSymbol) {
+      @Bindable var create = create
+      SymbolPickerSheet(symbol: $create.settings.symbol)
+    }
   }
 
   // MARK: - controls
@@ -71,13 +76,9 @@ struct CreateIconView: View {
       FormCard("Symbol") {
         FormRow("SF Symbol", systemImage: "square.grid.2x2", hue: .indigo,
                 field: TextField("SF Symbol", text: $create.settings.symbol))
-        KitMenuButton("Suggestions", systemImage: "sparkles") {
-          ForEach(["hammer.fill", "cylinder.split.1x2", "star.fill",
-                   "drop.fill", "bolt.fill", "book.fill", "hexagon.fill"], id: \.self) { s in
-            Button(s, systemImage: s) { create.settings.symbol = s }
-          }
-        }
-        .padding(12)
+        Button("Choose Symbol…", systemImage: "square.grid.2x2") { choosingSymbol = true }
+          .buttonStyle(.kit)
+          .padding(12)
       }
 
       FormCard("Scale") {
@@ -89,7 +90,7 @@ struct CreateIconView: View {
       }
 
       FormCard("Colors") {
-        FormRow("Background", help: "Icon Composer lights it from the top", systemImage: "square.fill", hue: .pink) {
+        FormRow("Background", help: "The system lights it as its design does", systemImage: "square.fill", hue: .pink) {
           ColorPicker("Background", selection: $create.settings.background, supportsOpacity: false).labelsHidden()
         }
         FormRow("Glyph", help: "Opacity allowed; it becomes glass", systemImage: "drop.fill", hue: .pink) {
@@ -192,19 +193,20 @@ struct CreateIconView: View {
     .accessibilityLabel("\(item.title) Dock preview")
   }
 
-  /// The icon as macOS shows it at this size, margin included: Icon Composer's render in Default once it matches
-  /// the settings, the live approximation otherwise and in the other appearances (the system draws those itself).
+  /// The icon as macOS shows it at this size, margin included: this Mac's own drawing of the appearance once it
+  /// matches the settings, the live approximation while it renders (or where the system can't draw that look).
   @ViewBuilder
   func icon(_ appearance: IconAppearance) -> some View {
-    if appearance == .default, create.rendered == create.settings, let image = create.render?.image {
+    if create.rendered == create.settings, let image = create.render?.image(appearance.look) {
       image.resizable().interpolation(.high).aspectRatio(1, contentMode: .fit)
     } else {
       liveIcon(appearance)
     }
   }
 
-  /// An approximation of Icon Composer's look, drawn at once while the render runs: the background lit from the
-  /// top, the glyph's glass fading downward with a soft shadow, on the macOS icon grid (824 of 1024 points).
+  /// An approximation of the system's drawing (macOS 27's design), drawn at once while the render runs: the
+  /// background barely lit from the top, the glyph's glass fading downward with a soft shadow, on the macOS icon
+  /// grid (824 of 1024 points). The `.icon`'s canvas is the shape itself, so the glyph is sized from the shape.
   func liveIcon(_ appearance: IconAppearance) -> some View {
     GeometryReader { view in
       let side = view.size.width * 824 / 1024
@@ -212,7 +214,7 @@ struct CreateIconView: View {
       ZStack {
         appearanceBackground(appearance)
         Image(systemName: create.settings.symbol)
-          .font(.system(size: side * 1024 / 824 * 0.5 * create.settings.scale))
+          .font(.system(size: side * 0.5 * create.settings.scale))
           .foregroundStyle(glyphStyle(appearance))
           .shadow(color: .black.opacity(0.2), radius: side * 0.02, y: side * 0.015)
       }
@@ -226,37 +228,40 @@ struct CreateIconView: View {
     .aspectRatio(1, contentMode: .fit)
   }
 
-  /// The background for the appearance the preview shows: the icon's own, lit from the top, in Default; near
-  /// black in Dark, frosted in Clear, a dark tint in Tinted.
+  /// The background for the appearance the preview shows, as macOS 27 draws it: the icon's own, a touch lighter at
+  /// the top, in Default; near black in Dark, frosted in Clear, the tint darkened in Tinted.
   @ViewBuilder
   func appearanceBackground(_ appearance: IconAppearance) -> some View {
-    switch appearance {
-    case .default:
-      let color = create.settings.background
-      Rectangle().fill(LinearGradient(
-        colors: [color.mix(with: .white, by: 0.22), color], startPoint: .top, endPoint: .center))
-    case .dark: Rectangle().fill(Color(white: 0.11))
-    case .clear: Rectangle().fill(.white.opacity(0.22))
-    case .tinted: Rectangle().fill(Color(red: 0.12, green: 0.16, blue: 0.25))
-    }
+    let colors: [Color] =
+      switch appearance {
+      case .default:
+        [create.settings.background.mix(with: .white, by: 0.06), create.settings.background.mix(with: .black, by: 0.06)]
+      case .dark: [Color(white: 0.13), Color(white: 0.06)]
+      case .clear: [.white.opacity(0.24), .white.opacity(0.18)]
+      case .tinted: [Self.tint.mix(with: .black, by: 0.8), Self.tint.mix(with: .black, by: 0.87)]
+      }
+    Rectangle().fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
   }
 
   func glyphStyle(_ appearance: IconAppearance) -> LinearGradient {
     let glyph = create.settings.glyph
     let colors: [Color] =
       switch appearance {
-      case .default: [glyph, glyph.mix(with: create.settings.background, by: 0.3)]
-      case .dark: [create.settings.background, create.settings.background.opacity(0.7)]
-      case .clear: [.white, .white.opacity(0.7)]
-      case .tinted: [Color(red: 0.66, green: 0.76, blue: 0.95), Color(red: 0.66, green: 0.76, blue: 0.95).opacity(0.7)]
+      case .default: [glyph, glyph.mix(with: create.settings.background, by: 0.25)]
+      case .dark: [create.settings.background, create.settings.background.mix(with: .black, by: 0.3)]
+      case .clear: [.white, .white.opacity(0.75)]
+      case .tinted: [Self.tint.mix(with: .white, by: 0.25), Self.tint.mix(with: .black, by: 0.2)]
       }
     return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
   }
 
+  /// The Tinted look's color: the system's own tint, the accent color.
+  static let tint = Color.accentColor
+
   private var renderStatus: String {
     if let error = create.renderError { return error }
     if create.isRendering { return String(localized: "Rendering with actool…") }
-    guard let render = create.render else { return String(localized: "actool renders the icon as Icon Composer draws it") }
+    guard let render = create.render else { return String(localized: "actool compiles the icon and this Mac draws it") }
     let size = ByteCountFormatter.string(fromByteCount: Int64(render.catalogBytes), countStyle: .file)
     return String(localized: "Assets.car \(size); release archives store it as HEVC")
   }
@@ -270,7 +275,7 @@ struct CreateIconView: View {
     do {
       let render = try await IconGenerator.render(
         symbol: settings.symbol, scale: settings.scale,
-        background: IconColor(settings.background), glyph: IconColor(settings.glyph))
+        background: IconColor(settings.background), glyph: IconColor(settings.glyph), tint: IconColor(Self.tint))
       guard !Task.isCancelled else { return }
       create.render = render
       create.rendered = settings
@@ -308,11 +313,21 @@ struct CreateIconView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
-/// The appearances macOS 26 draws an app icon in, for the preview.
+/// The appearances macOS draws an app icon in, for the preview.
 enum IconAppearance: String, CaseIterable, Identifiable {
   case `default`, dark, clear, tinted
 
   var id: String { rawValue }
+
+  /// The look the system draws for it.
+  var look: IconLook {
+    switch self {
+    case .default: .default
+    case .dark: .dark
+    case .clear: .clear
+    case .tinted: .tinted
+    }
+  }
 
   var title: String {
     switch self {

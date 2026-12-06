@@ -36,6 +36,8 @@ let package = Package(
     .testTarget(
       name: "DevScreenshotsTests", dependencies: ["DevScreenshotsCapture"], path: "DevKit/Tests",
       swiftSettings: settings),
+    .testTarget(
+      name: "DevGraphicsTests", dependencies: ["DevGraphics"], path: "DevKit/GraphicsTests", swiftSettings: app),
   ])
 
 #if os(Windows) || os(Linux)
