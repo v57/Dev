@@ -39,35 +39,38 @@ struct VMsView: View {
   }
 
   private var machineList: some View {
-    VStack(spacing: 0) {
-      KitList(selection: $selectedVM) {
-        ForEach(store.machines) { vm in
-          SidebarRow(
-            value: vm.id, vm.name, subtitle: statusText(vm),
-            systemImage: vm.guessedSystem == .windows ? "pc" : "terminal",
-            status: store.pending.contains(vm.id) ? .working : .idle
-          ) {
-            StatusDot(hue: vm.status.isRunning ? .green : vm.status.isBusy ? .orange : .gray, isHollow: !vm.status.isRunning && !vm.status.isBusy)
+  KitList(selection: $selectedVM) {
+      ForEach(store.machines) { vm in
+        SidebarRow(
+          value: vm.id, vm.name, subtitle: statusText(vm),
+          systemImage: vm.guessedSystem == .windows ? "pc" : "terminal",
+          status: store.pending.contains(vm.id) ? .working : .idle
+        ) {
+          StatusDot(hue: vm.status.isRunning ? .green : vm.status.isBusy ? .orange : .gray, isHollow: !vm.status.isRunning && !vm.status.isBusy)
+        }
+      }
+      }
+    // The machines scroll on under the buttons, the panel's ground fading behind them.
+    .kitEdgeBar(.bottom, ground: .secondary) {
+      VStack(spacing: 0) {
+        if let error = store.error {
+          Text(error).kitFont(.caption).foregroundStyle(Hue.red.text).padding(8)
+        }
+        HStack {
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            Task { await store.refresh() }
           }
+          .buttonStyle(.kit)
+          .disabled(store.isRefreshing)
+          Spacer()
+          Button("Open UTM") {
+            KitDesktop.open(URL(fileURLWithPath: "/Applications/UTM.app"))
+          }
+          .buttonStyle(.kit)
         }
+        .controlSize(.small)
+        .padding(KitMetrics.gutter)
       }
-      if let error = store.error {
-        Text(error).kitFont(.caption).foregroundStyle(Hue.red.text).padding(8)
-      }
-      HStack {
-        Button("Refresh", systemImage: "arrow.clockwise") {
-          Task { await store.refresh() }
-        }
-        .buttonStyle(.kit)
-        .disabled(store.isRefreshing)
-        Spacer()
-        Button("Open UTM") {
-          KitDesktop.open(URL(fileURLWithPath: "/Applications/UTM.app"))
-        }
-        .buttonStyle(.kit)
-      }
-      .controlSize(.small)
-      .padding(KitMetrics.gutter)
     }
     .kitPane(.secondary)
   }

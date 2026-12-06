@@ -144,7 +144,29 @@ struct ScreenshotsView: View {
       let current = currentLocale(library)
       let device = currentTarget(library)
       let overflowing = Set(store.reports[root]?.overflowing ?? [])
-      VStack(spacing: 0) {
+      ScrollView {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 18) {
+          let shots = library.shots(in: current, on: device)
+          ForEach(shots) { shot in
+            Button {
+              selectedScene = shot.name
+              ScreenshotViewer.present(shots, selected: shot, framed: showsFinal)
+            } label: {
+              ScreenshotThumbnail(
+                shot: shot, preferFinal: showsFinal,
+                flag: overflowing.contains(shot.file) ? String(localized: "Caption too long") : nil)
+                .padding(4)
+                .background(
+                  RoundedRectangle(cornerRadius: KitMetrics.radiusLarge)
+                    .strokeBorder(selectedScene == shot.name ? Hue.accent.fill : Hue.accent.soft(0), lineWidth: 2))
+            }
+            .buttonStyle(.kitHoverEffect)
+          }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+      }
+      .kitEdgeBar(.top) {
         HStack {
           KitPicker(
             "Language", selection: Binding(get: { current }, set: { locale = $0 }),
@@ -159,28 +181,6 @@ struct ScreenshotsView: View {
             .fixedSize()
         }
         .padding(16)
-        ScrollView {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 18) {
-            let shots = library.shots(in: current, on: device)
-            ForEach(shots) { shot in
-              Button {
-                selectedScene = shot.name
-                ScreenshotViewer.present(shots, selected: shot, framed: showsFinal)
-              } label: {
-                ScreenshotThumbnail(
-                  shot: shot, preferFinal: showsFinal,
-                  flag: overflowing.contains(shot.file) ? String(localized: "Caption too long") : nil)
-                  .padding(4)
-                  .background(
-                    RoundedRectangle(cornerRadius: KitMetrics.radiusLarge)
-                      .strokeBorder(selectedScene == shot.name ? Hue.accent.fill : Hue.accent.soft(0), lineWidth: 2))
-              }
-              .buttonStyle(.kitHoverEffect)
-            }
-          }
-          .padding(.horizontal, 16)
-          .padding(.bottom, 16)
-        }
       }
     } else if let config = library?.config {
       EmptyState(
