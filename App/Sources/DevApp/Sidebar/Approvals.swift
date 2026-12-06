@@ -63,7 +63,7 @@ struct ApprovalsList: View {
       Text("Approvals").font(.headline)
       if requests.isEmpty, publishing == nil, unapproved.isEmpty {
         Text("Nothing waits for your approval.")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.kitSecondary)
           .frame(maxWidth: .infinity, alignment: .leading)
       } else {
         ScrollView {
@@ -131,7 +131,7 @@ private struct ApprovalRow<Buttons: View>: View {
         Text(title).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
         Text(detail)
           .font(.callout)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.kitSecondary)
           .lineLimit(4)
           .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
