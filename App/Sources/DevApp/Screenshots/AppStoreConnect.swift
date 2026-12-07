@@ -104,6 +104,21 @@ nonisolated struct AppStoreConnectAPI: Sendable {
     (item["attributes"] as? [String: Any])?[key]
   }
 
+  /// The app information that takes changes: one in preparation or sent back, then any other that isn't live or
+  /// replaced, then the first. An app with a version waiting for release (Hub's visionOS 1.0 while 1.1 was prepared)
+  /// has an app information of its own that refuses changes, and it can come before the one being prepared.
+  static func editableAppInfo(_ infos: [[String: Any]]) -> [String: Any]? {
+    func state(_ item: [String: Any]) -> String {
+      attribute(item, "state") as? String ?? attribute(item, "appStoreState") as? String ?? ""
+    }
+    let editable = ["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "READY_FOR_REVIEW"]
+    let closed = ["READY_FOR_DISTRIBUTION", "READY_FOR_SALE", "REPLACED_WITH_NEW_INFO", "PENDING_RELEASE",
+                  "PENDING_DEVELOPER_RELEASE", "ACCEPTED", "IN_REVIEW", "WAITING_FOR_REVIEW"]
+    return infos.first { editable.contains(state($0)) }
+      ?? infos.first { !closed.contains(state($0)) }
+      ?? infos.first
+  }
+
   /// App Store Connect's display type for a picture of this size.
   static func displayType(width: Int, height: Int, platform: String) -> String {
     if platform == "macos" { return "APP_DESKTOP" }

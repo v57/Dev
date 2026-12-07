@@ -1031,4 +1031,14 @@ import Testing
     #expect(!saved.lowercased().contains("key"))
     #expect(!saved.lowercased().contains("secret"))
   }
+
+  @Test func theAppInformationBeingPreparedTakesTheChanges() {
+    func info(_ id: String, _ state: String) -> [String: Any] { ["id": id, "attributes": ["state": state]] }
+    // Hub: visionOS 1.0 waits for release while 1.1 is prepared, and the waiting one came first.
+    let hub = [info("live", "READY_FOR_DISTRIBUTION"), info("visionos", "PENDING_RELEASE"), info("next", "PREPARE_FOR_SUBMISSION")]
+    #expect(AppStoreConnectAPI.editableAppInfo(hub)?["id"] as? String == "next")
+    let rejected = [info("live", "READY_FOR_DISTRIBUTION"), info("next", "REJECTED")]
+    #expect(AppStoreConnectAPI.editableAppInfo(rejected)?["id"] as? String == "next")
+    #expect(AppStoreConnectAPI.editableAppInfo([info("live", "READY_FOR_DISTRIBUTION")])?["id"] as? String == "live")
+  }
 }

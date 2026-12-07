@@ -60,7 +60,7 @@ nonisolated struct AppStoreConnectText: StoreService {
     }
     // The app info being prepared, when there's one; the live one takes no changes.
     let infos = AppStoreConnectAPI.data(try await api.request("GET", "/v1/apps/\(appID)/appInfos"))
-    let info = infos.first { AppStoreConnectAPI.attribute($0, "state") as? String != "READY_FOR_DISTRIBUTION" } ?? infos.first
+    let info = AppStoreConnectAPI.editableAppInfo(infos)
     guard let appInfoID = info?["id"] as? String else { throw StoreTextError("The app has no app information.") }
     var context = Context(appInfoID: appInfoID)
     context.appID = appID
