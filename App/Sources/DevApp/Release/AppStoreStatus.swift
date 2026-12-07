@@ -139,6 +139,14 @@ nonisolated enum AppStoreStatus {
     var info: [String: Any] = [:]
     let infos = AppStoreConnectAPI.data(try await api.request("GET", "/v1/apps/\(appID)/appInfos"))
     let appInfo = AppStoreConnectAPI.editableAppInfo(infos)
+    // Every app information with its states, the one read below marked: an app can have several (live, prepared,
+    // waiting for release), and only some take changes.
+    info["appInfos"] = infos.map { item -> [String: Any] in
+      let attributes = item["attributes"] as? [String: Any] ?? [:]
+      var row: [String: Any] = ["id": item["id"] ?? NSNull(), "selected": (item["id"] as? String) == (appInfo?["id"] as? String)]
+      for key in ["state", "appStoreState", "appStoreAgeRating"] where attributes[key] != nil { row[key] = attributes[key] }
+      return row
+    }
     if let appInfo, let infoID = appInfo["id"] as? String {
       let category = await optional("/v1/appInfos/\(infoID)/primaryCategory").flatMap { AppStoreConnectAPI.data($0).first }
       info["primaryCategory"] = category?["id"] ?? NSNull()
