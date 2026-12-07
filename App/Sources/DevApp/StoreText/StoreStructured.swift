@@ -144,7 +144,7 @@ nonisolated enum StoreStructured {
 // MARK: - Age rating
 
 /// App Store Connect's age rating questionnaire. The keys are `ageRatingDeclarations` attributes (App Store Connect API
-/// reference, AgeRatingDeclarationUpdateRequest, checked 2026-11-12), so a publish sends the answers as they are.
+/// reference, AgeRatingDeclarationUpdateRequest, checked 2026-11-12; dating, shared location and age-restricted social media added 2026-12-08), so a publish sends the answers as they are.
 nonisolated enum StoreAgeRating {
   struct Question: Identifiable, Sendable {
     let key: String
@@ -175,6 +175,9 @@ nonisolated enum StoreAgeRating {
     Question(key: "userGeneratedContent", title: "User-generated content"),
     Question(key: "messagingAndChat", title: "Messaging and chat"),
     Question(key: "socialMedia", title: "Social media"),
+    Question(key: "socialMediaAgeRestricted", title: "Social media disabled for users under 13"),
+    Question(key: "datingAndRelationships", title: "Dating and relationships"),
+    Question(key: "sharedLocation", title: "Shared location"),
     Question(key: "advertising", title: "Advertising"),
     Question(key: "parentalControls", title: "Parental controls"),
     Question(key: "ageAssurance", title: "Age assurance"),
