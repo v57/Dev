@@ -53,14 +53,25 @@ import SwiftUI
         case 53, 49: key = .close  // Esc, Space
         default:
           guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
-            let character = event.charactersIgnoringModifiers?.lowercased().first
+            let typed = event.charactersIgnoringModifiers?.lowercased().first
           else { return event }
+          // A letter key in a non-Latin layout (Russian's "в" for D) is the QWERTY letter in its place.
+          let character = typed.isASCII ? typed : Self.qwertyLetters[event.keyCode] ?? typed
           key = .character(character)
         }
         return onKey(key) ? nil : event
       }
     #endif
   }
+
+  #if canImport(AppKit)
+    /// The letter keys' codes (kVK_ANSI_*) on a QWERTY keyboard.
+    private static let qwertyLetters: [UInt16: Character] = [
+      0: "a", 1: "s", 2: "d", 3: "f", 4: "h", 5: "g", 6: "z", 7: "x", 8: "c", 9: "v", 11: "b", 12: "q", 13: "w",
+      14: "e", 15: "r", 16: "y", 17: "t", 31: "o", 32: "u", 34: "i", 35: "p", 37: "l", 38: "j", 40: "k", 45: "n",
+      46: "m",
+    ]
+  #endif
 
   public static func dismiss(animated: Bool = true) {
     #if canImport(AppKit)
