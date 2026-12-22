@@ -75,7 +75,7 @@ let package = Package(
     .testTarget(name: "DevRunnersTests", dependencies: ["DevRunners"], swiftSettings: plainSettings),
   ])
 
-#if os(Windows) || os(Linux)
+#if os(Windows) || os(Linux) || V57_ANDROID
 // Off Apple platforms SwiftUI and the frameworks the app imports (SQLite3, CryptoKit) are v57/SwiftUI's stand-ins.
 // Only here: on Apple platforms the app uses Apple's, and v57/SwiftUI (with its swift-syntax) stays out of the package
 // graph Xcode resolves.
@@ -97,6 +97,11 @@ for target in package.targets where ["DevApp", "DevAppTests"].contains(target.na
   }
   target.swiftSettings = appSettings
 }
+// DevRunners' words (`String(localized:)`) come from SwiftUIPortability too; it needs nothing else of SwiftUI.
+for target in package.targets where target.name == "DevRunners" {
+  target.dependencies.append(.product(name: "SwiftUIPortability", package: "SwiftUI"))
+  target.swiftSettings = plainSettings + [.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "SwiftUIPortability"])]
+}
 #endif
 #if os(Linux)
 // The app on SwiftUI's GTK backend (in App/: V57_LOCAL=1 swift build --product Dev; SwiftUI's Linux/scripts/build-app
@@ -106,4 +111,12 @@ package.targets.append(
   .executableTarget(
     name: "Dev", dependencies: ["DevApp", .product(name: "SwiftUI", package: "SwiftUI")], swiftSettings: appSettings))
 package.products.append(.executable(name: "Dev", targets: ["Dev"]))
+#elseif V57_ANDROID
+// The app for Android (SwiftUI's Android/scripts/run <this App folder> DevAndroid): the same entry point as a library
+// the activity loads.
+package.targets.append(
+  .target(
+    name: "DevAndroid", dependencies: ["DevApp", .product(name: "SwiftUI", package: "SwiftUI")], path: "Sources/Dev",
+    swiftSettings: appSettings))
+package.products.append(.library(name: "DevAndroid", type: .dynamic, targets: ["DevAndroid"]))
 #endif

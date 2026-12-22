@@ -5,8 +5,11 @@
 
 import Foundation
 import GitHubKit
-import Security
 import UpdateKit
+
+#if canImport(Security)
+import Security
+#endif
 
 // MARK: - GitHubReleaseRequest
 
@@ -128,14 +131,16 @@ nonisolated enum ReleaseSigningKey {
 
   enum Failure: LocalizedError {
     case missing
-    case keychain(OSStatus)
+    /// This system has no keychain to hold it.
+    case elsewhere
+    case keychain(String)
     case notTheReleaseKey(String)
 
     var errorDescription: String? {
       switch self {
       case .missing: "This Mac's keychain has no release signing key (\(ReleaseSigningKey.service))."
-      case .keychain(let status):
-        "The keychain didn't hand over the release signing key (\(SecCopyErrorMessageString(status, nil).map { $0 as String } ?? "\(status)"))."
+      case .elsewhere: "The release signing key is in the keychain of the Mac that releases: publish from there."
+      case .keychain(let reason): "The keychain didn't hand over the release signing key (\(reason))."
       case .notTheReleaseKey(let id):
         "The keychain's signing key (\(id)) isn't the one UpdateKit trusts (\(Minisign.PublicKey.v57Release.id))."
       }
@@ -144,6 +149,7 @@ nonisolated enum ReleaseSigningKey {
 
   /// The secret key, checked against the public key the apps trust.
   static func load() throws -> Data {
+    #if canImport(Security)
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
       kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
@@ -151,12 +157,17 @@ nonisolated enum ReleaseSigningKey {
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     guard status != errSecItemNotFound else { throw Failure.missing }
-    guard status == errSecSuccess, let data = item as? Data else { throw Failure.keychain(status) }
+    guard status == errSecSuccess, let data = item as? Data else {
+      throw Failure.keychain(SecCopyErrorMessageString(status, nil).map { $0 as String } ?? "\(status)")
+    }
     // The item holds the bytes as hex (security add-generic-password -X stores them raw; both are read).
     let secret = data.count == 40 ? data : (Data(hex: String(decoding: data, as: UTF8.self)) ?? data)
     let publicKey = try Minisign.publicKey(secretKey: secret)
     guard publicKey == .v57Release else { throw Failure.notTheReleaseKey(publicKey.id) }
     return secret
+    #else
+    throw Failure.elsewhere
+    #endif
   }
 }
 
