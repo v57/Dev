@@ -346,7 +346,7 @@ struct StorageFileRow: View {
         Image(systemName: "magnifyingglass")
       }
       .buttonStyle(.kitIcon)
-      .help("Show in Finder")
+      .help("Show in \(KitDesktop.fileManagerName)")
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 7)
@@ -723,7 +723,7 @@ private struct ModelCard: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .kitSurface(.card)
     .overlay { if on { RoundedRectangle(cornerRadius: KitMetrics.radiusCard, style: .continuous).strokeBorder(Hue.accent.fill, lineWidth: 2) } }
-    .kitContextMenu { Button("Show in Finder", systemImage: "folder") { store.reveal(item) } }
+    .kitContextMenu { Button("Show in \(KitDesktop.fileManagerName)", systemImage: "folder") { store.reveal(item) } }
   }
 }
 

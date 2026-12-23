@@ -124,8 +124,8 @@ struct RunArtifacts: View {
         Button("Open", systemImage: "arrow.up.forward.app") { KitDesktop.open(file.url) }
           .help("Open \(file.name)")
           .disabled(!exists)
-        Button("Show in Finder", systemImage: "folder") { KitDesktop.reveal([file.url]) }
-          .help("Show in Finder")
+        Button("Show in \(KitDesktop.fileManagerName)", systemImage: "folder") { KitDesktop.reveal([file.url]) }
+          .help("Show in \(KitDesktop.fileManagerName)")
           .disabled(!exists)
         if WorkflowStore.canDelete(file, of: run) {
           Button("Move to Trash", systemImage: "trash", role: .destructive) { deleting = file }

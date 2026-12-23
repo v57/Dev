@@ -1043,7 +1043,7 @@ private struct LocalizationsSourceSummary: View {
           FormRow("Catalog", help: "\(catalog.lastPathComponent)", systemImage: "doc.text") {
             HStack(spacing: 8) {
               Button("Open in Xcode") { KitDesktop.open([catalog], withApp: "com.apple.dt.Xcode") }
-              Button("Show in Finder") { KitDesktop.reveal([catalog]) }
+              Button("Show in \(KitDesktop.fileManagerName)") { KitDesktop.reveal([catalog]) }
             }
           }
         }
