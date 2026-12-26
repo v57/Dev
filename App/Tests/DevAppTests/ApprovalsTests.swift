@@ -84,4 +84,21 @@ struct ApprovalsTests {
     #expect(Workflow.isSaved("release", in: roots[0]))
     #expect(!Workflow.isSaved("pull-request", in: roots[0]))
   }
+
+  @Test func runsOfSeveralProjectsWaitToPublishTogether() async throws {
+    let store = WorkflowStore(), first = URL(fileURLWithPath: "/tmp/first"), second = URL(fileURLWithPath: "/tmp/second")
+    let one = Task { await store.ask(root: first, workflow: "Release", steps: ["GitHub Release"]) }
+    while store.confirmations.count < 1 { await Task.yield() }
+    let two = Task { await store.ask(root: second, workflow: "Release", steps: ["GitHub Release"]) }
+    while store.confirmations.count < 2 { await Task.yield() }
+    let asked = try #require(store.confirmation(for: second))
+    store.answer(asked, true)
+    // The dialog closing answers again, which must not reach the other project's question.
+    store.answer(asked, false)
+    #expect(await two.value)
+    #expect(store.confirmations.map(\.root) == [first])
+    store.answer(try #require(store.confirmation(for: first)), false)
+    #expect(await one.value == false)
+    #expect(store.confirmations.isEmpty)
+  }
 }

@@ -34,8 +34,9 @@ final class WorkflowStore {
   private(set) var active: [URL: WorkflowRun] = [:]
   /// The full log of each step of the runs this session made: run id → step id → lines.
   private(set) var logs: [UUID: [String: [String]]] = [:]
-  /// A publishing step waiting for the reader's go-ahead.
-  private(set) var confirmation: Confirmation?
+  /// The publishing steps waiting for the reader's go-ahead, the longest waiting first: one per run at most, and runs of
+  /// several projects can wait together.
+  private(set) var confirmations: [Confirmation] = []
   /// Why the last start was refused, shown once.
   var notice: String?
   /// How far each run's result archive has come while Export makes it: run id → progress.
@@ -752,18 +753,22 @@ final class WorkflowStore {
 
   // MARK: - Confirmation
 
-  private func ask(root: URL, workflow: String, steps: [String]) async -> Bool {
+  func ask(root: URL, workflow: String, steps: [String]) async -> Bool {
     let startedBy = active[root]?.startedBy ?? String(localized: "you")
     return await withCheckedContinuation { continuation in
-      confirmation = Confirmation(root: root, workflowName: workflow, steps: steps, startedBy: startedBy) {
+      confirmations.append(Confirmation(root: root, workflowName: workflow, steps: steps, startedBy: startedBy) {
         continuation.resume(returning: $0)
-      }
+      })
     }
   }
 
+  /// What the project's run waits for, if anything.
+  func confirmation(for root: URL) -> Confirmation? { confirmations.first { $0.root == root } }
+
+  /// The reader's answer. A second one for the same step (its dialog closing, say) does nothing.
   func answer(_ confirmation: Confirmation, _ ok: Bool) {
-    self.confirmation = nil
-    confirmation.answer(ok)
+    guard let index = confirmations.firstIndex(where: { $0.id == confirmation.id }) else { return }
+    confirmations.remove(at: index).answer(ok)
   }
 
   // MARK: - Triggers

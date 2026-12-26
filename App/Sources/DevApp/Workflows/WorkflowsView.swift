@@ -91,14 +91,14 @@ struct WorkflowsView: View {
     }
     // Cancel (or Escape) doesn't publish.
     .kitConfirmation(
-      "\(store.confirmation?.workflowName ?? "") wants to publish",
+      "\(store.confirmation(for: root)?.workflowName ?? "") wants to publish",
       isPresented: Binding(
-        get: { store.confirmation?.root == root },
-        set: { if !$0, let c = store.confirmation, c.root == root { store.answer(c, false) } }),
-      message: "Started by \(store.confirmation?.startedBy ?? "you"). Next: \(store.confirmation?.steps.joined(separator: ", ") ?? "").",
+        get: { store.confirmation(for: root) != nil },
+        set: { if !$0, let c = store.confirmation(for: root) { store.answer(c, false) } }),
+      message: "Started by \(store.confirmation(for: root)?.startedBy ?? "you"). Next: \(store.confirmation(for: root)?.steps.joined(separator: ", ") ?? "").",
       systemImage: "paperplane", confirm: "Publish", role: nil
     ) {
-      if let c = store.confirmation { store.answer(c, true) }
+      if let c = store.confirmation(for: root) { store.answer(c, true) }
     }
     .kitNotice(
       store.notice ?? "", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } }),

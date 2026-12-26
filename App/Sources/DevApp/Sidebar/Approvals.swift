@@ -44,11 +44,11 @@ struct ApprovalsButton: View {
   }
 
   static func count(workflows: WorkflowStore, agents: AgentBridge) -> Int {
-    agents.waiting.count + (workflows.confirmation == nil ? 0 : 1) + workflows.unapproved.count
+    agents.waiting.count + workflows.confirmations.count + workflows.unapproved.count
   }
 }
 
-/// Everything waiting for the reader: agents' requests, a run about to publish, then workflows to approve.
+/// Everything waiting for the reader: agents' requests, the runs about to publish, then workflows to approve.
 struct ApprovalsList: View {
   let model: SidebarViewModel
   let workflows: WorkflowStore
@@ -57,11 +57,11 @@ struct ApprovalsList: View {
 
   var body: some View {
     let requests = agents.waiting
-    let publishing = workflows.confirmation
+    let confirmations = workflows.confirmations
     let unapproved = workflows.unapproved
     VStack(alignment: .leading, spacing: 12) {
       Text("Approvals").font(.headline)
-      if requests.isEmpty, publishing == nil, unapproved.isEmpty {
+      if requests.isEmpty, confirmations.isEmpty, unapproved.isEmpty {
         Text("Nothing waits for your approval.")
           .foregroundStyle(.kitSecondary)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,7 @@ struct ApprovalsList: View {
                 Button("Allow") { agents.answer(request.id, true) }.buttonStyle(.kitPrimary)
               }
             }
-            if let publishing {
+            ForEach(confirmations) { publishing in
               ApprovalRow(
                 systemImage: "paperplane",
                 title: "\(publishing.workflowName) in \(publishing.root.lastPathComponent) wants to publish",
