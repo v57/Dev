@@ -67,7 +67,7 @@ struct ReleaseSettingsSheet: View {
       }
       FormCard(
         "Windows, Linux and Android",
-        footer: "Windows and Linux build on the VM their workflow step runs on, from this Mac's checkouts of every package the app uses (V57_LOCAL=1). Android isn't built yet."
+        footer: "Windows and Linux build on the VM their workflow step runs on, from this Mac's checkouts of every package the app uses (V57_LOCAL=1). Android builds on this Mac from the same checkouts and is signed with the release key, whose password is in the keychain."
       ) {
         field("Package", "PACKAGE_PATH", "App (its Package.swift)")
         field("Windows product", "WINDOWS_PRODUCT", "\(appName)WinUI")
@@ -80,10 +80,11 @@ struct ReleaseSettingsSheet: View {
           .labelsHidden().toggleStyle(.kitSwitch)
         }
         field("Android product", "ANDROID_PRODUCT", "\(appName)Android")
-        field("Android keystore", "ANDROID_KEYSTORE", "the release key, kept on this Mac")
+        field("Android keystore", "ANDROID_KEYSTORE", "~/.android/v57-release.keystore")
       }
       FormCard("GitHub") {
         field("Repository", "GITHUB_REPO", "owner/repo")
+        field("Release tag", "GITHUB_TAG", "v and the version")
         GroupRow("Create as draft") {
           Toggle("Create as draft", isOn: Binding(
             get: { config["GITHUB_DRAFT"] != "no" },

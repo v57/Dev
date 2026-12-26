@@ -182,6 +182,61 @@ import UpdateKit
     #expect(!output.contains("gh "))
   }
 
+  @Test func githubStepTakesTheReleasesOwnTag() throws {
+    let project = try Project("APP_NAME=App\nSCHEME=App\nGITHUB_REPO=v57/App\nGITHUB_TAG=first-release\n")
+    let folder = project.root.appendingPathComponent("build/release/1.0/android")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let apk = folder.appendingPathComponent("App-Android.apk")
+    try Data("x".utf8).write(to: apk)
+    try "package\t\(apk.path)\n".write(to: folder.appendingPathComponent("artifacts.tsv"), atomically: true, encoding: .utf8)
+    let (output, status) = try project.run(["--version", "1.0", "github"])
+    #expect(status == 0, "\(output)")
+    let line = try #require(output.split(separator: "\n").first { $0.hasPrefix("::publish github ") })
+    let request = try GitHubReleaseRequest.load(try #require(GitHubReleaseRequest.file(fromMarker: String(line))))
+    #expect(request.tag == "first-release" && request.version == "1.0")
+    // Android checks an APK's own signature, so it needs no minisign one.
+    #expect(request.files.map(\.sign) == [false])
+
+    let config = ReleaseConfig.parse("SCHEME=App\nGITHUB_DRAFT=yes\nGITHUB_TAG=first-release\n")
+    #expect(config.extraLines.isEmpty && config.rendered().contains("GITHUB_DRAFT=yes\nGITHUB_TAG=first-release\n"))
+    #expect(!ReleaseConfig.parse("SCHEME=App\n").rendered().contains("GITHUB_TAG"))
+  }
+
+  @Test func aNewReleasesTagGoesToACommitGitHubHas() throws {
+    let project = try Project("APP_NAME=App\nSCHEME=App\nGITHUB_REPO=v57/App\n")
+    func git(_ arguments: String...) throws -> String {
+      let process = Process(), pipe = Pipe()
+      process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+      process.arguments = ["-C", project.root.path, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + arguments
+      process.standardOutput = pipe
+      process.standardError = FileHandle.nullDevice
+      try process.run()
+      let data = pipe.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    _ = try git("init", "-q")
+    _ = try git("commit", "-q", "--allow-empty", "-m", "pushed")
+    let pushed = try git("rev-parse", "HEAD")
+    _ = try git("update-ref", "refs/remotes/origin/main", pushed)
+    let folder = project.root.appendingPathComponent("build/release/1.0/android")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let apk = folder.appendingPathComponent("App-Android.apk")
+    try Data("x".utf8).write(to: apk)
+    try "package\t\(apk.path)\n".write(to: folder.appendingPathComponent("artifacts.tsv"), atomically: true, encoding: .utf8)
+    func target() throws -> (String?, String) {
+      let (output, status) = try project.run(["--version", "1.0", "github"])
+      #expect(status == 0, "\(output)")
+      let line = try #require(output.split(separator: "\n").first { $0.hasPrefix("::publish github ") })
+      return (try GitHubReleaseRequest.load(try #require(GitHubReleaseRequest.file(fromMarker: String(line)))).target, output)
+    }
+    let (same, quiet) = try target()
+    #expect(same == pushed && !quiet.contains("isn't on GitHub yet"), "\(quiet)")
+    _ = try git("commit", "-q", "--allow-empty", "-m", "local")
+    let (older, note) = try target()
+    #expect(older == pushed && note.contains("isn't on GitHub yet"), "\(note)")
+  }
+
   @Test func aPublishRequestGoesOnlyToTheProjectsRepositoryWithItsOwnFiles() throws {
     let project = try Project("SCHEME=App\n")
     let inside = project.root.appendingPathComponent("App.zip")
@@ -249,22 +304,48 @@ import UpdateKit
       try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
     try tool("bin/security", "echo '\(password)'\n")
-    try tool("swiftui/Android/scripts/build-app", "exit 0\n")
-    try FileManager.default.createDirectory(
-      at: root.appendingPathComponent("swiftui/Android/demo/build/outputs/apk/release"), withIntermediateDirectories: true)
-    try Data().write(to: root.appendingPathComponent("swiftui/Android/demo/build/outputs/apk/release/app.apk"))
+    try tool("swiftui/Android/scripts/env.sh", "JAVA_HOME=/java; SWIFT_ANDROID_TOOLCHAIN=\"$ANDROID_HOME\"\n")
+    try tool("swiftui/Android/scripts/all-apps", "mkdir -p \"$1\"\n")
+    try tool(
+      "swiftui/Android/scripts/build-app",
+      """
+      printf '%s\\n' "$@" > "\(root.path)/build-args"
+      while [ $# -gt 0 ]; do [ "$1" = --version-code ] && echo "$2" > "\(root.path)/code"; shift; done
+      apk="\(root.path)/swiftui/Android/demo/build/outputs/apk/release"; mkdir -p "$apk"; echo apk > "$apk/demo-release.apk"
+
+      """)
     try tool(
       "sdk/build-tools/36.0.0/apksigner",
-      "printf '%s\\n' \"$@\" > \"\(root.path)/apksigner-args\"\nprintf '%s' \"$V57_KS_PASS\" > \"\(root.path)/apksigner-env\"\n")
-    let (output, status) = try project.run(
-      ["--version", "1.0", "archive"],
-      environment: ["PATH": root.appendingPathComponent("bin").path + ":/usr/bin:/bin", "ANDROID_HOME": root.appendingPathComponent("sdk").path])
+      """
+      if [ "$1" = verify ]; then
+        echo "Signer #1 certificate DN: CN=${SIGNER:-v57}"; echo "Signer #1 certificate SHA-256 digest: 00"; exit
+      fi
+      printf '%s\\n' "$@" > "\(root.path)/apksigner-args"; printf '%s' "$V57_KS_PASS" > "\(root.path)/apksigner-env"
+      while [ $# -gt 1 ]; do [ "$1" = --out ] && out="$2"; shift; done; cp "$1" "$out"
+
+      """)
+    try tool(
+      "sdk/build-tools/36.0.0/aapt2",
+      "echo \"package: name='dev.v57.app' versionCode='$(cat \"\(root.path)/code\")' versionName='1.0'\"\n")
+    var environment = [
+      "PATH": root.appendingPathComponent("bin").path + ":/usr/bin:/bin", "ANDROID_HOME": root.appendingPathComponent("sdk").path,
+      "ANDROID_BUILD_ROOT": root.appendingPathComponent("builds").path,
+    ]
+    let (output, status) = try project.run(["--version", "1.0", "archive"], environment: environment)
     #expect(status == 0, "\(output)")
     #expect(!output.contains(password), "the password is in the log")
     let arguments = try String(contentsOf: root.appendingPathComponent("apksigner-args"), encoding: .utf8)
     #expect(!arguments.contains(password), "the password is on apksigner's command line")
     #expect(arguments.contains("env:V57_KS_PASS"))
     #expect(try String(contentsOf: root.appendingPathComponent("apksigner-env"), encoding: .utf8) == password)
+    let build = try String(contentsOf: root.appendingPathComponent("build-args"), encoding: .utf8)
+    #expect(build.contains("AppAndroid") && build.contains("--no-install") && !build.contains(password))
+    #expect(output.contains("/android/App-Android.apk"), "\(output)")
+
+    // An APK that came out signed with the debug key never ships.
+    environment["SIGNER"] = "Android Debug"
+    let (debug, failed) = try project.run(["--version", "1.0", "archive"], environment: environment)
+    #expect(failed != 0 && debug.contains("signed with the debug key"), "\(debug)")
   }
 }
 
@@ -283,6 +364,8 @@ final class RecordingTransport: HTTPTransport, @unchecked Sendable {
         uploadedNames.append(name)
         return (201, #"{"id":\#(uploadedNames.count),"name":"\#(name)","size":1,"browser_download_url":"u"}"#)
       }
+      // No release has the tag, and none of the newest is a draft waiting for it.
+      if request.httpMethod == "GET", url.path.hasSuffix("/releases") { return (200, "[]") }
       if request.httpMethod == "GET" { return (404, #"{"message":"Not Found"}"#) }
       return (201, #"{"id":9,"tag_name":"v1.2.3","name":"App 1.2.3","draft":true,"html_url":"https://github.com/v57/App/releases/tag/v1.2.3","assets":[]}"#)
     }

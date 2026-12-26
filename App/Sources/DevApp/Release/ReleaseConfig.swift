@@ -30,6 +30,9 @@ nonisolated struct ReleaseConfig: Equatable, Sendable {
     ("APP_STORE", ""),
   ]
 
+  /// The tag of this version's GitHub release when it isn't `v<version>`, written under GITHUB_DRAFT only when set.
+  static let githubTagField = "GITHUB_TAG"
+
   /// The App Store's own version, platform and scheme, written under APP_STORE only when set: an app on GitHub for the
   /// Mac at 0.1.0 can ship 1.0 for iPhone and iPad through the App Store, from an iOS target of its own.
   static let appStoreFields: [String] = ["APP_STORE_VERSION", "APP_STORE_PLATFORM", "APP_STORE_SCHEME"]
@@ -76,7 +79,7 @@ nonisolated struct ReleaseConfig: Equatable, Sendable {
 
   static func parse(_ text: String) -> ReleaseConfig {
     var config = ReleaseConfig()
-    let known = Set(fields.map(\.key) + appStoreFields + platformFields + AppStoreConnectKey.keys)
+    let known = Set(fields.map(\.key) + [githubTagField] + appStoreFields + platformFields + AppStoreConnectKey.keys)
     for raw in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
       let line = raw.trimmingCharacters(in: .whitespaces)
       guard !line.isEmpty, !line.hasPrefix("#"), let equals = line.firstIndex(of: "=") else {
@@ -115,6 +118,9 @@ nonisolated struct ReleaseConfig: Equatable, Sendable {
       let value = self[key]
       let needsQuotes = value.contains { $0 == " " || $0 == "#" || $0 == "\"" || $0 == "$" }
       lines.append("\(key)=" + (needsQuotes ? "'\(value)'" : value))
+      if key == "GITHUB_DRAFT", !self[Self.githubTagField].isEmpty {
+        lines.append("\(Self.githubTagField)=\(self[Self.githubTagField])")
+      }
       if key == "APP_STORE" {
         for store in Self.appStoreFields where !self[store].isEmpty { lines.append("\(store)=\(self[store])") }
       }
