@@ -57,6 +57,40 @@ import Testing
     #expect(both.contains("/App-AppleSilicon.zip"), "\(both)")
   }
 
+  @Test func aManifestsOwnHelpersNameTheFoldersARemoteBuildTakes() throws {
+    let project = try Project("APP_NAME=App\nSCHEME=App\nPLATFORM=android\n")
+    func write(_ path: String, _ text: String) throws {
+      let url = project.root.appendingPathComponent(path)
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+    try write("Package.swift", #"""
+      func v57(_ name: String) -> Package.Dependency {
+        local ? .package(path: "libraries/\(name)") : .package(url: "https://github.com/v57/\(name).git", branch: "main")
+      }
+      func hub(_ name: String, _ path: String) -> Package.Dependency {
+        local ? .package(path: "hub/\(path)") : .package(url: "https://github.com/v57/\(name).git", branch: "main")
+      }
+      let package = Package(dependencies: [.package(path: "plain"), v57("Kit"), v57("SwiftUI"), hub("Channel", "Core/Channel")])
+      """#)
+    for folder in ["plain", "libraries/Kit", "libraries/SwiftUI", "hub/Core/Channel"] { try write(folder + "/Package.swift", "") }
+    try write("libraries/SwiftUI/Android/scripts/build-app", "")
+    let (output, status) = try project.run(["--platform", "android", "check"])
+    // SwiftUI is found through the helper; its scripts aren't executable here, which is where the check stops.
+    #expect(status != 0 && output.contains("no Android build scripts in") && output.contains("libraries/SwiftUI"), "\(output)")
+
+    let script = try String(contentsOf: ReleaseSecurityTests.script, encoding: .utf8)
+    let start = try #require(script.range(of: "\nmanifest_paths() {")), end = try #require(script[start.upperBound...].range(of: "\n}\n"))
+    let process = Process(), pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = ["-c", script[start.lowerBound..<end.upperBound] + "manifest_paths \"$1\"", "-", project.root.path + "/Package.swift"]
+    process.standardOutput = pipe
+    try process.run()
+    let paths = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
+    process.waitUntilExit()
+    #expect(Set(paths) == ["plain", "libraries/Kit", "libraries/SwiftUI", "hub/Core/Channel"], "\(paths)")
+  }
+
   @Test func aLocalBuildUsesTheSiblingCheckoutsAndIsNeverPublished() throws {
     let project = try Project("APP_NAME=App\nSCHEME=App\nPROJECT=App.xcodeproj\nGITHUB_REPO=v57/App\nAPP_STORE=yes\n")
     try FileManager.default.createDirectory(

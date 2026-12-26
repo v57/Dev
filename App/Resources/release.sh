@@ -319,14 +319,26 @@ swift_package() {
   [ -f "$PACKAGE_DIR/Package.swift" ] || fail "no Package.swift in $path (PACKAGE_PATH)"
 }
 
-# The paths a manifest names packages by: `.package(path: "…")`, and `v57("Name")` with its helper's own prefix
-# (`.package(path: "../\(name)")`: "../" or "../../").
+# The paths a manifest names packages by: `.package(path: "…")`, and the calls of its own helpers for sibling checkouts
+# (`func v57(_ name: String)` with `.package(path: "../\(name)")`, `func hub(_ name: String, _ path: String)` with
+# `.package(path: "../../../\(path)")`), whatever they are called and wherever their checkouts are.
 manifest_paths() {
-  grep -oE '\.package\(path: *"[^"\\]+"' "$1" | sed -E 's/.*"([^"]+)"/\1/' || true
-  local prefix
-  prefix=$(grep -oE '\.package\(path: *"(\.\./)+\\\(name\)"' "$1" | head -1 | sed -E 's/.*"((\.\.\/)+).*/\1/' || true)
-  [ -n "$prefix" ] || return 0
-  grep -oE 'v57\("[A-Za-z0-9_-]+"\)' "$1" | sed -E 's/v57\("([^"]+)"\)/\1/' | sort -u | sed "s|^|$prefix|" || true
+  perl -0777 -ne '
+    my %seen; my $text = $_; my $calls = $_;  # two copies: each search keeps its own place
+    sub found { print "$_[0]\n" unless $seen{$_[0]}++ }
+    found($1) while $text =~ /\.package\(path: *"([^"\\]+)"/g;
+    while ($text =~ /^func (\w+)\(([^)]*)\)(.*?)^\}/msg) {
+      my ($helper, $parameters, $body) = ($1, $2, $3);
+      next unless $body =~ /\.package\(path: *"([^"\\]*)\\\((\w+)\)"/;
+      my ($prefix, $used) = ($1, $2);
+      my @names = map { /(\w+) *:/ ? $1 : "" } split /,/, $parameters;
+      my ($index) = grep { $names[$_] eq $used } 0 .. $#names;
+      next unless defined $index;
+      while ($calls =~ /\b\Q$helper\E\(((?:"[^"\\]*"(?:, *)?)+)\)/g) {
+        my @arguments = $1 =~ /"([^"]*)"/g;
+        found($prefix . $arguments[$index]) if defined $arguments[$index];
+      }
+    }' "$1"
 }
 
 # LOCAL_FOLDERS: the folders the package builds from on this Mac with V57_LOCAL=1: the project, and every package
