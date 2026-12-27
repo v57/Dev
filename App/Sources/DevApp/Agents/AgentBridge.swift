@@ -117,6 +117,15 @@ final class AgentBridge {
     if !queue.isEmpty { pending = queue.removeFirst() }
   }
 
+  /// Whether a question is on screen. Closing it declines the request it showed and no other: a confirmation closes
+  /// after its action too, and by then an Allow has already put the next request in `pending`.
+  var questionShown: Binding<Bool> {
+    let shown = pending?.id
+    return Binding(
+      get: { self.pending != nil },
+      set: { if !$0, let shown { self.answer(shown, false) } })
+  }
+
   /// The reader's answer to any waiting request, on screen or queued (the sidebar's Approvals list).
   func answer(_ id: String, _ approved: Bool) {
     if pending?.id == id { return answer(approved) }

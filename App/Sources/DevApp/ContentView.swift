@@ -101,7 +101,7 @@ struct ContentView: View {
     // Cancel (or Escape) doesn't allow it.
     .kitConfirmation(
       "\(agents.pending?.client ?? "An agent") wants to \(agents.pending?.summary ?? "")",
-      isPresented: Binding(get: { agents.pending != nil }, set: { if !$0, agents.pending != nil { agents.answer(false) } }),
+      isPresented: agents.questionShown,
       message: "The request came over Dev's MCP server. Settings ▸ Agents sets what agents may do without asking.",
       systemImage: "powerplug", confirm: "Allow", role: nil
     ) {

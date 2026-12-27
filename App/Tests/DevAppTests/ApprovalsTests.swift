@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import DevApp
@@ -23,6 +24,23 @@ struct ApprovalsTests {
     #expect(agents.pending?.id == third.id)
     agents.answer("unknown", true)
     #expect(agents.waiting.map(\.id) == [third.id])
+  }
+
+  /// The confirmation runs its action, then closes: Allow must not decline the request that comes next.
+  @Test func closingAQuestionAnswersOnlyTheRequestItShowed() {
+    let agents = AgentBridge()
+    for id in ["close-test-1", "close-test-2", "close-test-3"] {
+      agents.enqueue(AgentBridge.Pending(id: id, client: "Agent", summary: "edit", kind: "ask", payload: [:]))
+    }
+    let allowed = agents.questionShown
+    agents.answer(true)
+    allowed.wrappedValue = false
+    #expect(agents.waiting.map(\.id) == ["close-test-2", "close-test-3"])
+    #expect(agents.questionShown.wrappedValue)
+    let cancelled = agents.questionShown
+    cancelled.wrappedValue = false
+    cancelled.wrappedValue = false
+    #expect(agents.waiting.map(\.id) == ["close-test-3"])
   }
 
   @Test func oneWindowAnswersARequestTheLastActiveOnScreen() {
