@@ -22,6 +22,7 @@ struct SettingsView: View {
         RunnersSettingsView()
       }
       SettingsPane("Privacy", systemImage: "hand.raised", hue: .blue, id: "privacy") { VaultICloudCard() }
+      KitInterfacePane(section: nil, id: "interface")
       SettingsPane("Accounts", systemImage: "person.2", hue: .indigo, id: "accounts") { VaultAccountsSettings() }
       #if os(macOS)
         // Your devices, and your iPhone and iPad sign in to this Mac over SSH: which of them can, and the other keys.

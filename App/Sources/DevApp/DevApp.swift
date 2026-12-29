@@ -27,6 +27,7 @@ public struct DevApp: App {
         // every account's vault (one sync engine carries them all).
         if !LaunchOptions.isScreenshotMode {
             Vault.shared.startSync()
+            VaultInterface.follow()
             let vaults = Vaults.shared
             for account in vaults.allAccounts {
                 vaults.vault(for: account)?.findProjectIcons(with: { ProjectIcon.find(in: $0) }) {
