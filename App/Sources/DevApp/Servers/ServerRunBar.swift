@@ -124,6 +124,7 @@ struct ServerRunBar: View {
 
   private func start(_ plan: ServerRun.Plan) {
     run.start(connection: connection, locale: locale, scope: scope, plan: plan)
+    KitSound.play(.start)
   }
 
   private var connection: ServerConnection {

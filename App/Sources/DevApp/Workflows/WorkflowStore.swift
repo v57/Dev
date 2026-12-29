@@ -3,6 +3,7 @@
 //  Dev
 //
 
+import ComponentKit
 import CryptoKit
 import DevRunners
 import Foundation
@@ -303,6 +304,7 @@ final class WorkflowStore {
       }
       run.finishedAt = Date()
       run.state = cancelled ? .cancelled : (failed ? .failed : .passed)
+      if !cancelled { KitSound.play(failed ? .failure : .success) }
     }
     if let finished = active[root] {
       history[root, default: []].insert(finished, at: 0)

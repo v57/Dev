@@ -129,6 +129,7 @@ struct WorkflowsView: View {
   private func start(_ workflow: Workflow, confirmed: Bool) {
     store.approve(workflow, in: root)
     store.start(workflow, in: root, version: version, confirmedPublishing: confirmed)
+    KitSound.play(.start)
     runID = store.active[root]?.id
   }
 
