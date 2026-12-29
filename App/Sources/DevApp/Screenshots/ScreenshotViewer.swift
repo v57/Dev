@@ -102,6 +102,7 @@ final class ScreenshotViewer {
     guard let index = slots.firstIndex(where: { $0.id == id }) else { return }
     let viewer = ScreenshotViewer(slots: slots, index: index, dark: selected.appearance == .dark, framed: framed)
     viewer.preload()
+    FullScreenViewer.animates = KitInterface.shared.animates
     FullScreenViewer.present(ScreenshotViewerView(viewer: viewer) { dismiss() }) { key in
       switch key {
       case .previous: viewer.step(-1)

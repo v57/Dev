@@ -24,6 +24,9 @@ import SwiftUI
     private static var keyMonitor: Any?
   #endif
 
+  /// Whether the viewer fades in and out; the app passes its own switch on.
+  public static var animates = true
+
   /// Fades `content` in over the screen of the key window. `onKey` gets ← ↑ (previous), → ↓ (next), Esc and Space
   /// (close) and plain characters; true when it handled the key.
   public static func present<Content: View>(_ content: Content, onKey: @escaping @MainActor (Key) -> Bool) {
@@ -39,9 +42,9 @@ import SwiftUI
       panel.isReleasedWhenClosed = false
       panel.contentView = NSHostingView(rootView: content)
       panel.setFrame(screen.frame, display: true)
-      panel.alphaValue = 0
+      panel.alphaValue = animates ? 0 : 1
       panel.makeKeyAndOrderFront(nil)
-      NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1 }
+      if animates { NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1 } }
       self.panel = panel
 
       keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -79,7 +82,7 @@ import SwiftUI
       keyMonitor = nil
       guard let panel else { return }
       self.panel = nil
-      guard animated else {
+      guard animated, animates else {
         panel.orderOut(nil)
         return
       }
