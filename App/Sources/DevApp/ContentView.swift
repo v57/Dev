@@ -64,6 +64,7 @@ struct ContentView: View {
         .toolbar(removing: .sidebarToggle)
     } detail: {
       detailPane
+        .kitPageChange(detailPage)
         .kitSidebarToggle(columnVisibility: $columns)
     }
     .environment(createIcon)
@@ -385,6 +386,18 @@ struct ContentView: View {
       let row = model.projectRow(id: id)
     else { return nil }
     return row.catalogURL
+  }
+
+  /// What the detail pane shows, for its page change. A project's tools keep what they show (an editor's place, a
+  /// catalog) as another project comes in; its overview is each project's own page.
+  private var detailPage: AnyHashable {
+    switch model.selection {
+    case .project(let id) where model.projectRow(id: id) != nil:
+      model.projectTool == .overview ? [AnyHashable("overview"), AnyHashable(id)] : AnyHashable(model.projectTool)
+    case .project: "missing"
+    case .server(let id): [AnyHashable("server"), AnyHashable(id)]
+    case let selection: AnyHashable(selection)
+    }
   }
 
   @ViewBuilder
